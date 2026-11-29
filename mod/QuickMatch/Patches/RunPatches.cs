@@ -63,7 +63,8 @@ public static class RunPatches
     }
 
     // A client that loses the host mid-run goes to the rejoin search instead of the main menu with an error
-    // popup. Not called for game over or abandon (vanilla filters those first).
+    // popup, and one the host sent away after a vote goes to the menu without the popup. Not called for game over or
+    // abandon (vanilla filters those first).
     [PatchFeature(GameFeature.Regroup)]
     [HarmonyPatch(typeof(RunManager), "ReturnToMainMenuWithError")]
     public static class LostHost

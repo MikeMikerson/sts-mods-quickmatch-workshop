@@ -89,7 +89,7 @@ internal static class LobbyStatusPanel
             : "") + voice;
         if (Matchmaker.GuestPlayers.Count > 0)
         {
-            line3 = Loc.Get("QUICKMATCH.STATUS.guest_recovery");
+            line3 += "\n" + Loc.Get("QUICKMATCH.STATUS.guest_recovery");
         }
         return $"{line1}\n[font_size=24][color=#e8dcc0]{line2}\n{line3}[/color][/font_size]";
     }

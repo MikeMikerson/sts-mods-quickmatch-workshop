@@ -160,12 +160,14 @@ internal static partial class Matchmaker
             QuickMatchHub.ShowStatus(Loc.Get("QUICKMATCH.LINK.failed"));
             return;
         }
+        SearchStartedByPlayer();
         MatchVoice.Set(MatchVoice.ForRun(voice, MatchChoice.Voice));
         LobbyLinks.Remember(lobbyId, offersSockets: true);
         _cts = new CancellationTokenSource();
-        var ct = _cts.Token;
+        int gen = ++_generation;
+        CancellationToken ct = _cts.Token;
         SetState(MatchState.Rejoining, "invite to saved run");
-        _ = RunAsync(_generation, ct, async () =>
+        _ = RunAsync(gen, ct, async () =>
         {
             if (!await TryJoinResumeAsync(lobbyId, key, true, ct, []))
             {

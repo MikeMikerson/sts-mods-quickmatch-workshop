@@ -82,12 +82,13 @@ internal static partial class StandIn
             return;
         }
         var done = votes.Cast<TreasureRoomRelicSynchronizer.PlayerVote>().Select(v => v.voteReceived).ToList();
+        int round = GameVersions.RelicRound(treasure);
         foreach (int slot in DropPolicy.SlotsToFill(done, Present(players)))
         {
             Player player = players[slot];
-            if (RelicSent.Add(player.NetId))
+            if (RelicSent.Add((round, player.NetId)))
             {
-                Enqueue(new PickRelicAction(player, null), player);
+                Enqueue(GameVersions.NewPickRelicAction(player, null, round), player);
             }
         }
     }

@@ -47,9 +47,8 @@ internal static class RecentStore
         try
         {
             string path = FilePath();
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             var settings = new RecentSettings { Players = _list.Players.ToList() };
-            File.WriteAllText(path, JsonSerializer.Serialize(settings, RecentSettingsJson.Default.RecentSettings));
+            StoreFiles.Write(path, JsonSerializer.Serialize(settings, RecentSettingsJson.Default.RecentSettings));
         }
         catch (Exception e)
         {
@@ -66,8 +65,7 @@ internal static class RecentStore
         RecentSettings? settings = null;
         try
         {
-            string path = FilePath();
-            settings = File.Exists(path) ? JsonSerializer.Deserialize(File.ReadAllText(path), RecentSettingsJson.Default.RecentSettings) : null;
+            settings = StoreFiles.Read(FilePath(), RecentSettingsJson.Default.RecentSettings, "recent players", MainFile.Logger.Warn);
         }
         catch (Exception e)
         {

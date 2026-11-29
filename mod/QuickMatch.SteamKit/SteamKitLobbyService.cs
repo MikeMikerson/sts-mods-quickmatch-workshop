@@ -32,6 +32,9 @@ public sealed class SteamKitLobbyService
     private readonly ISteamSession _session;
     private readonly uint _appId;
     private readonly SteamKitLog _log;
+    private readonly int _dataSendDelayMs;
+    private readonly Func<ulong, ELobbyType, int, Dictionary<string, string>, Task<EResult>> _sendLobbyData;
+    private readonly Action<ulong> _leaveLobby;
     private readonly LobbyMessageHandler _messages;
     private readonly SteamMatchmaking _matchmaking;
     private readonly ConcurrentDictionary<ulong, OwnedLobby> _owned = new();
@@ -49,13 +52,23 @@ public sealed class SteamKitLobbyService
         return session == null ? null : new SteamKitLobbyService(session, appId, log);
     }
 
-    internal SteamKitLobbyService(ISteamSession session, uint appId, SteamKitLog log)
+    internal SteamKitLobbyService(
+        ISteamSession session,
+        uint appId,
+        SteamKitLog log,
+        int dataSendDelayMs = DataSendDelayMs,
+        Func<ulong, ELobbyType, int, Dictionary<string, string>, Task<EResult>>? sendLobbyData = null,
+        Action<ulong>? leaveLobby = null)
     {
         _session = session;
         _appId = appId;
         _log = log;
+        _dataSendDelayMs = dataSendDelayMs;
         _matchmaking = session.Client.GetHandler<SteamMatchmaking>()
             ?? throw new InvalidOperationException("SteamKit2 has no matchmaking handler");
+        _sendLobbyData = sendLobbyData ?? (async (lobby, type, maxMembers, data) =>
+            (await _matchmaking.SetLobbyData(_appId, lobby, type, maxMembers, 0, data).ToTask().ConfigureAwait(false)).Result);
+        _leaveLobby = leaveLobby ?? (lobby => _matchmaking.LeaveLobby(_appId, lobby));
         _messages = new LobbyMessageHandler(appId);
         _messages.ChatReceived += (lobby, sender, data) => ChatReceived?.Invoke(lobby, sender, data);
         _messages.MemberJoined += (lobby, member) =>
@@ -123,11 +136,13 @@ public sealed class SteamKitLobbyService
             return null;
         }
         ulong lobby = created.LobbySteamID.ConvertToUInt64();
-        _owned[lobby] = new OwnedLobby(type, maxMembers);
+        TrackOwned(lobby, type, maxMembers);
         Hold(lobby);
         _log.Info($"created lobby {lobby} ({type}, {maxMembers} members)");
         return lobby;
     }
+
+    internal void TrackOwned(ulong lobby, ELobbyType type, int maxMembers) => _owned[lobby] = new OwnedLobby(type, maxMembers);
 
     /// <summary>Steam's answer as an EChatRoomEnterResponse value (1 is success).</summary>
     public async Task<int> JoinAsync(ulong lobby, CancellationToken ct) => (int)await JoinLobbyAsync(lobby, ct).ConfigureAwait(false);
@@ -159,7 +174,7 @@ public sealed class SteamKitLobbyService
         }
         if (_session.IsConnected)
         {
-            _matchmaking.LeaveLobby(_appId, lobby);
+            _leaveLobby(lobby);
         }
         _session.Release();
         _log.Info($"left lobby {lobby}");
@@ -326,7 +341,7 @@ public sealed class SteamKitLobbyService
     /// Waits for Steam's answer. When the wait is cancelled the request still completes, and a lobby it
     /// put us in (<paramref name="entered"/> is not 0) is left again.
     /// </summary>
-    private async Task<T> AnswerAsync<T>(Task<T> answer, Func<T, ulong> entered, CancellationToken ct)
+    internal async Task<T> AnswerAsync<T>(Task<T> answer, Func<T, ulong> entered, CancellationToken ct)
     {
         try
         {
@@ -336,9 +351,25 @@ public sealed class SteamKitLobbyService
         {
             _ = answer.ContinueWith(t =>
             {
-                if (t.IsCompletedSuccessfully && entered(t.Result) is ulong lobby && lobby != 0)
+                if (t.IsFaulted)
                 {
-                    _matchmaking.LeaveLobby(_appId, lobby);
+                    _ = t.Exception;
+                    return;
+                }
+                if (!t.IsCompletedSuccessfully)
+                {
+                    return;
+                }
+                try
+                {
+                    if (entered(t.Result) is ulong lobby && lobby != 0 && _session.IsConnected)
+                    {
+                        _leaveLobby(lobby);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _log.Warn($"leaving cancelled lobby failed: {ex.Message}");
                 }
             }, TaskScheduler.Default);
             throw;
@@ -369,31 +400,51 @@ public sealed class SteamKitLobbyService
 
     private void ScheduleDataSend(ulong lobby, OwnedLobby owned)
     {
-        if (Interlocked.Exchange(ref owned.SendScheduled, 1) == 1)
+        if (!owned.MarkDirty())
         {
             return;
         }
-        _ = Task.Run(async () =>
-        {
-            await Task.Delay(DataSendDelayMs).ConfigureAwait(false);
-            Interlocked.Exchange(ref owned.SendScheduled, 0);
-            await SendDataAsync(lobby, owned).ConfigureAwait(false);
-        });
+        _ = Task.Run(() => RunDataSendLoopAsync(lobby, owned));
     }
 
-    private async Task SendDataAsync(ulong lobby, OwnedLobby owned)
+    private async Task RunDataSendLoopAsync(ulong lobby, OwnedLobby owned)
     {
-        if (!_owned.ContainsKey(lobby) || !_session.IsConnected)
-        {
-            return;
-        }
-        (ELobbyType type, Dictionary<string, string> data) = owned.Snapshot();
         try
         {
-            SteamMatchmaking.SetLobbyDataCallback result = await _matchmaking.SetLobbyData(_appId, lobby, type, owned.MaxMembers, 0, data).ToTask().ConfigureAwait(false);
-            if (result.Result != EResult.OK)
+            while (true)
             {
-                _log.Warn($"Steam refused the data of lobby {lobby}: {result.Result}");
+                if (_dataSendDelayMs > 0)
+                {
+                    await Task.Delay(_dataSendDelayMs).ConfigureAwait(false);
+                }
+                if (!_owned.TryGetValue(lobby, out OwnedLobby? current) || !ReferenceEquals(current, owned) || !_session.IsConnected)
+                {
+                    owned.EndSend();
+                    return;
+                }
+                (ELobbyType type, Dictionary<string, string> data) = owned.TakeSnapshot();
+                await SendDataAsync(lobby, owned, type, data).ConfigureAwait(false);
+                if (!owned.ContinueSend())
+                {
+                    return;
+                }
+            }
+        }
+        catch
+        {
+            owned.EndSend();
+            throw;
+        }
+    }
+
+    private async Task SendDataAsync(ulong lobby, OwnedLobby owned, ELobbyType type, Dictionary<string, string> data)
+    {
+        try
+        {
+            EResult result = await _sendLobbyData(lobby, type, owned.MaxMembers, data).ConfigureAwait(false);
+            if (result != EResult.OK)
+            {
+                _log.Warn($"Steam refused the data of lobby {lobby}: {result}");
             }
         }
         catch (Exception ex)

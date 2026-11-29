@@ -20,35 +20,45 @@ internal interface ISocketsHost
 /// the one it connected over, the game's Steam sockets or lobby chat, and a message to everyone goes
 /// to each client once, over its own connection.
 /// </summary>
-internal sealed class MixedRoutes(ISocketsHost sockets, ChatHostCore chat)
+internal sealed class MixedRoutes
 {
-    public IEnumerable<ulong> Peers => sockets.Peers.Concat(chat.Peers);
+    private readonly ISocketsHost _sockets;
+    private readonly ChatHostCore _chat;
 
-    public bool IsChatPeer(ulong peer) => chat.Peers.Contains(peer);
+    public MixedRoutes(ISocketsHost sockets, ChatHostCore chat)
+    {
+        _sockets = sockets;
+        _chat = chat;
+        _chat.IsConnectedElsewhere = peer => _sockets.Peers.Contains(peer);
+    }
 
-    public bool Has(ulong peer) => IsChatPeer(peer) || sockets.Peers.Contains(peer);
+    public IEnumerable<ulong> Peers => _sockets.Peers.Where(p => !IsChatPeer(p)).Concat(_chat.Peers);
+
+    public bool IsChatPeer(ulong peer) => _chat.Peers.Contains(peer);
+
+    public bool Has(ulong peer) => IsChatPeer(peer) || _sockets.Peers.Contains(peer);
 
     public void Send(ulong peer, byte[] bytes, int length, bool reliable, int channel)
     {
         if (IsChatPeer(peer))
         {
-            chat.Send(peer, bytes, length, reliable, (byte)channel);
+            _chat.Send(peer, bytes, length, reliable, (byte)channel);
         }
         else
         {
-            sockets.Send(peer, bytes, length, reliable, channel);
+            _sockets.Send(peer, bytes, length, reliable, channel);
         }
     }
 
     public void SendAll(byte[] bytes, int length, bool reliable, int channel)
     {
-        foreach (ulong peer in sockets.Peers.ToList())
+        foreach (ulong peer in _sockets.Peers.Where(p => !IsChatPeer(p)).ToList())
         {
-            sockets.Send(peer, bytes, length, reliable, channel);
+            _sockets.Send(peer, bytes, length, reliable, channel);
         }
-        foreach (ulong peer in chat.Peers.ToList())
+        foreach (ulong peer in _chat.Peers.ToList())
         {
-            chat.Send(peer, bytes, length, reliable, (byte)channel);
+            _chat.Send(peer, bytes, length, reliable, (byte)channel);
         }
     }
 
@@ -56,17 +66,17 @@ internal sealed class MixedRoutes(ISocketsHost sockets, ChatHostCore chat)
     {
         if (IsChatPeer(peer))
         {
-            chat.Disconnect(peer, reason);
+            _chat.Disconnect(peer, reason);
         }
         else
         {
-            sockets.Disconnect(peer, reason, now);
+            _sockets.Disconnect(peer, reason, now);
         }
     }
 
     public void Update()
     {
-        sockets.Update();
-        chat.Update();
+        _sockets.Update();
+        _chat.Update();
     }
 }

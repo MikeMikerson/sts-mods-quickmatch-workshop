@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Entities.Creatures;
@@ -73,6 +74,8 @@ internal static partial class StandIn
         }
         List<ulong> absent = DropPolicy.Absent(_state.Players.Select(p => p.NetId), lobby.PlayerIds.ToHashSet());
         _fightAbsent = absent.ToHashSet();
+        // Every fight counts its turns from 1 again.
+        EndTurnSent.Clear();
         EnemyTurnSent.Clear();
         if (absent.Count > 0)
         {
@@ -137,6 +140,16 @@ internal static partial class StandIn
         HeldHp.Clear();
     }
 
+    private static readonly FieldInfo? CurrentHpField = typeof(Creature).GetField("_currentHp", Members);
+
     // Straight to the field, so none of the game's hooks or death handling runs for a player who is not in the fight.
-    private static void SetHp(Creature creature, int hp) => typeof(Creature).GetField("_currentHp", Members)!.SetValue(creature, hp);
+    private static void SetHp(Creature creature, int hp)
+    {
+        if (CurrentHpField == null)
+        {
+            MainFile.Logger.Warn("could not set absent player HP: Creature._currentHp not found");
+            return;
+        }
+        CurrentHpField.SetValue(creature, hp);
+    }
 }

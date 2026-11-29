@@ -263,6 +263,18 @@ internal sealed partial class VoiceSession : IDisposable
         }
     }
 
+    // After a change that mutes players without Mute, such as strangers starting muted.
+    public void DropMutedAudio()
+    {
+        foreach ((ulong player, Peer peer) in _peers)
+        {
+            if (IsMuted(player))
+            {
+                peer.Buffer.Clear();
+            }
+        }
+    }
+
     public float VolumeOf(ulong player) => _mutes.VolumeOf(player);
 
     // Also undoes the player's automatic turning down.

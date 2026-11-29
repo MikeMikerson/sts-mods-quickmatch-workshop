@@ -1,24 +1,39 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 
 namespace QuickMatchLoader;
 
 // The mod's folder holds a build of QuickMatch for each game version it supports, QuickMatch-<major>.<minor>.dll. A
-// game runs the newest build that is not newer than itself: a later game, before its own release of QuickMatch,
-// gets the build for the version before it, whose features then check the game themselves.
+// game runs its own version's build. A later game, before its own release of QuickMatch, runs the newest build, whose
+// features then check the game themselves. Any other game runs none: a newer build exists, so its players can update
+// the game, and an older build does not run there.
 public static class BuildChoice
 {
     public const string Prefix = "QuickMatch-";
 
-    public static string? For(Version game, IEnumerable<string> files) =>
-        files
-            .Select(file => (File: file, Version: VersionOf(file)))
-            .Where(build => build.Version != null && build.Version <= new Version(game.Major, game.Minor))
-            .OrderByDescending(build => build.Version)
-            .Select(build => build.File)
-            .FirstOrDefault();
+    public static string? For(Version game, IEnumerable<string> files)
+    {
+        Version own = new(game.Major, game.Minor);
+        string? newest = null;
+        Version? newestVersion = null;
+        foreach (string file in files)
+        {
+            if (VersionOf(file) is not { } version)
+            {
+                continue;
+            }
+            if (version == own)
+            {
+                return file;
+            }
+            if (newestVersion == null || version > newestVersion)
+            {
+                (newest, newestVersion) = (file, version);
+            }
+        }
+        return newestVersion != null && newestVersion < own ? newest : null;
+    }
 
     private static Version? VersionOf(string file)
     {

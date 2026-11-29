@@ -35,7 +35,7 @@
     <Compile Remove="Transport/MixedHost.cs;Transport/MixedRoutes.cs;Voice/SteamVoiceDevice.cs;Voice/SteamVoiceDecoder.cs" />
   </ItemGroup>
   <Target Name="CheckIPhoneInputs" BeforeTargets="PrepareForBuild" Condition="'$(QuickMatchPlatform)' == 'iPhone'">
-    <Error Condition="'$(GameVersion)' != '0.113'" Text="The iPhone package requires game version 0.113." />
+    <Error Condition="'$(GameVersion)' != '0.114'" Text="The iPhone package requires game version 0.114." />
     <Error Condition="!Exists('$(ModApiPath)')" Text="Set ModApiPath to the launcher's net9.0 STS2Mobile.ModApi.dll." />
   </Target>
 

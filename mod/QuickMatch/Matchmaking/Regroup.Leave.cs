@@ -38,6 +38,17 @@ internal static partial class Regroup
             return;
         }
         string? key = UsesQuickMatchRecovery ? RunRecord.Current?.Key : null;
+        ForgetRunVotedOut(asHost);
+        if (!asHost)
+        {
+            _ = LeaveRunAsync();
+            return;
+        }
+        _ = LeaveRunAsHostVotedOutAsync(key);
+    }
+
+    private static void ForgetRunVotedOut(bool asHost)
+    {
         MainFile.Logger.Info($"voted out of the run{(asHost ? " as its host" : "")}; leaving it");
         // The line stays up over the return to the menu.
         Notice.Show(Loc.Get("QUICKMATCH.NOTICE.voted_out_run"), 10);
@@ -50,12 +61,6 @@ internal static partial class Regroup
             RunRecord.Clear("voted out of the run");
         }
         InQuickMatchRun = false;
-        if (!asHost)
-        {
-            _ = LeaveRunAsync();
-            return;
-        }
-        _ = LeaveRunAsHostVotedOutAsync(key);
     }
 
     private static async Task LeaveRunAsHostVotedOutAsync(string? key)

@@ -5,12 +5,12 @@
     On Windows, point Sts2DataPath at <install>\data_sts2_windows_x86_64.
   -->
   <!--
-    The game version a build is for: 0.113 (the beta) or 0.111 (the stable branch). Each is
-    compiled against that game's files, so for 0.111 pass its data folder, e.g. -p:GameVersion=0.111
+    The game version a build is for: 0.114 (the beta) or 0.111 (the stable branch). Each is
+    compiled against that game's files, so for another version pass its data folder, e.g. -p:GameVersion=0.111
     -p:Sts2DataPath=<stable install>/data_sts2_linuxbsd_x86_64 (any platform's: their APIs are the same).
   -->
   <PropertyGroup>
-    <GameVersion Condition=" '$(GameVersion)' == '' ">0.113</GameVersion>
+    <GameVersion Condition=" '$(GameVersion)' == '' ">0.114</GameVersion>
     <BaseOutputPath>bin/$(GameVersion)/</BaseOutputPath>
     <BaseIntermediateOutputPath>obj/$(GameVersion)/</BaseIntermediateOutputPath>
     <BaseOutputPath Condition="'$(QuickMatchPlatform)' == 'iPhone'">bin/iPhone/</BaseOutputPath>
@@ -19,7 +19,7 @@
   <PropertyGroup>
     <Sts2AppPath Condition=" '$(Sts2AppPath)' == '' ">$(HOME)/Library/Application Support/Steam/steamapps/common/Slay the Spire 2/SlayTheSpire2.app</Sts2AppPath>
     <Sts2DataPath Condition=" '$(Sts2DataPath)' == '' ">$(Sts2AppPath)/Contents/Resources/data_sts2_macos_arm64</Sts2DataPath>
-    <!-- The mod has no NuGet packages, so restore has nothing to audit, and the audit's lookup of nuget.org can stall a clean build for minutes. -->
+    <!-- Skip online NuGet vulnerability lookups during restore so offline or clean builds do not stall on nuget.org. -->
     <NuGetAudit>false</NuGetAudit>
   </PropertyGroup>
   <ItemGroup>

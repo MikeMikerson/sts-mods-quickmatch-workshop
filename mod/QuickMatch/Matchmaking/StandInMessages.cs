@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.IO;
 using MegaCrit.Sts2.Core.Logging;
 using MegaCrit.Sts2.Core.Multiplayer.Serialization;
 using MegaCrit.Sts2.Core.Multiplayer.Transport;
@@ -10,6 +11,8 @@ namespace QuickMatch.Matchmaking;
 // the same list, the host's. Registered by the game with the mod's other messages (see QuickMatchMoveMessage).
 public struct QuickMatchFightAbsentMessage : INetMessage, IPacketSerializable
 {
+    public const int MaxPlayers = 16;
+
     public List<ulong> players;
 
     public bool ShouldBroadcast => false;
@@ -33,6 +36,10 @@ public struct QuickMatchFightAbsentMessage : INetMessage, IPacketSerializable
     public void Deserialize(PacketReader reader)
     {
         int count = reader.ReadInt();
+        if (count < 0 || count > MaxPlayers)
+        {
+            throw new InvalidDataException($"Invalid fight-absent player count: {count}");
+        }
         players = new List<ulong>(count);
         for (int i = 0; i < count; i++)
         {

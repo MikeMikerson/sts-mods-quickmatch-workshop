@@ -7,9 +7,20 @@ namespace QuickMatch.Ui;
 
 internal static class SavedInviteButton
 {
+    private const string NodeName = "QuickMatchSavedInvite";
+
     public static void Add(NMultiplayerLoadGameScreen screen, ulong lobby, ulong host)
     {
-        var button = GameLook.Button("QuickMatchSavedInvite", Loc.Get("QUICKMATCH.LINK.copy"), () =>
+        if (!GodotObject.IsInstanceValid(screen))
+        {
+            return;
+        }
+        if (screen.GetNodeOrNull<Node>(NodeName) is { } existing)
+        {
+            screen.RemoveChild(existing);
+            existing.QueueFree();
+        }
+        var button = GameLook.Button(NodeName, Loc.Get("QUICKMATCH.LINK.copy"), () =>
         {
             DisplayServer.ClipboardSet(LinkPolicy.InviteLink(lobby, host));
             Notice.Show(Loc.Get("QUICKMATCH.LINK.copied"), 2);
@@ -20,15 +31,30 @@ internal static class SavedInviteButton
         button.OffsetLeft = button.OffsetRight - button.CustomMinimumSize.X;
         button.OffsetTop = 40;
         button.OffsetBottom = button.OffsetTop + button.CustomMinimumSize.Y;
-        screen.VisibilityChanged += RemoveWhenClosed;
+
+        void Unsubscribe()
+        {
+            if (GodotObject.IsInstanceValid(screen))
+            {
+                screen.VisibilityChanged -= RemoveWhenClosed;
+            }
+        }
 
         void RemoveWhenClosed()
         {
+            if (!GodotObject.IsInstanceValid(screen) || !GodotObject.IsInstanceValid(button))
+            {
+                Unsubscribe();
+                return;
+            }
             if (!screen.Visible)
             {
-                screen.VisibilityChanged -= RemoveWhenClosed;
+                Unsubscribe();
                 button.QueueFree();
             }
         }
+
+        screen.VisibilityChanged += RemoveWhenClosed;
+        button.TreeExiting += Unsubscribe;
     }
 }

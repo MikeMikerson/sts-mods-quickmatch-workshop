@@ -5,8 +5,13 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <IsPackable>false</IsPackable>
+    <Deterministic>true</Deterministic>
+    <ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
+    <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
+    <PathMap>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)/..'))=/_/</PathMap>
     <!-- The game version whose build is tested, against that game's files (the mod's Directory.Build.props). -->
-    <GameVersion Condition=" '$(GameVersion)' == '' ">0.113</GameVersion>
+    <GameVersion Condition=" '$(GameVersion)' == '' ">0.114</GameVersion>
+    <DefineConstants Condition=" '$(GameVersion)' == '0.111' ">$(DefineConstants);GAME_0111</DefineConstants>
     <Sts2AppPath Condition=" '$(Sts2AppPath)' == '' ">$(HOME)/Library/Application Support/Steam/steamapps/common/Slay the Spire 2/SlayTheSpire2.app</Sts2AppPath>
     <Sts2DataPath Condition=" '$(Sts2DataPath)' == '' ">$(Sts2AppPath)/Contents/Resources/data_sts2_macos_arm64</Sts2DataPath>
     <!-- The mod's Release builds, made first (mod/build.sh). -->
@@ -31,6 +36,10 @@
     <Compile Include="../QuickMatch/Matchmaking/DropPolicy.cs" Link="DropPolicy.cs" />
     <Compile Include="../QuickMatch/Matchmaking/RejoinPolicy.cs" Link="RejoinPolicy.cs" />
     <Compile Include="../QuickMatch/Matchmaking/RunRecord.Data.cs" Link="RunRecord.Data.cs" />
+    <Compile Include="../QuickMatch/Matchmaking/StoreFiles.cs" Link="StoreFiles.cs" />
+    <Compile Include="../QuickMatch/Matchmaking/MatchChoice.Data.cs" Link="MatchChoice.Data.cs" />
+    <Compile Include="../QuickMatch/Matchmaking/SeenStore.Data.cs" Link="SeenStore.Data.cs" />
+    <Compile Include="../QuickMatch/Voice/VoiceStore.Data.cs" Link="Voice/VoiceStore.Data.cs" />
     <Compile Include="../QuickMatch/Matchmaking/MigrationPolicy.cs" Link="MigrationPolicy.cs" />
     <!-- The lobby keys, the voice choice they carry, and what a lobby's host takes. -->
     <Compile Include="../QuickMatch/Steam/LobbyKeys.cs" Link="Transport/LobbyKeys.cs" />
@@ -38,11 +47,13 @@
     <Compile Include="../QuickMatch/Voice/MatchVoice.cs" Link="Voice/MatchVoice.cs" />
     <Compile Include="../QuickMatch/Matchmaking/MatchMode.cs" Link="MatchMode.cs" />
     <Compile Include="../QuickMatch/Transport/LobbyLinks.cs" Link="Transport/LobbyLinks.cs" />
+    <Compile Include="../QuickMatch/Transport/HostMessageFilter.cs" Link="Transport/HostMessageFilter.cs" />
     <Compile Include="../QuickMatch/Matchmaking/LinkPolicy.cs" Link="LinkPolicy.cs" />
     <!-- The lobby chat transport and a desktop host's routing; tests run them against a simulated Steam. -->
     <Compile Include="../QuickMatch/Lobby/ILobbyBackend.cs;../QuickMatch/Transport/ChatFraming.cs;../QuickMatch/Transport/ChatLink.cs;../QuickMatch/Transport/ChatReasons.cs;../QuickMatch/Transport/ChatHostCore.cs;../QuickMatch/Transport/ChatClientCore.cs;../QuickMatch/Transport/MixedRoutes.cs" LinkBase="Transport" />
     <Compile Include="../QuickMatch/Transport/IRelayTransport.cs;../QuickMatch/Transport/RelayCrypto.cs;../QuickMatch/Transport/RelaySession.cs;../QuickMatch/Transport/RelayRoute*.cs;../QuickMatch/Voice/VoiceCrypto.cs" LinkBase="Transport" />
     <Compile Include="../QuickMatch/Platforms/Relay/RelaySettings.cs" Link="Relay/RelaySettings.cs" />
+    <Compile Include="../QuickMatch/Platforms/Relay/WebSocketRelayTransport.cs" Link="Relay/WebSocketRelayTransport.cs" />
     <Compile Include="../QuickMatch/Platforms/Desktop/SocketVoiceWire.cs" Link="Voice/SocketVoiceWire.cs" />
     <Compile Include="../QuickMatch.SteamKit/*.cs" LinkBase="SteamKit" />
     <Compile Include="../QuickMatch/Platforms/Android/AndroidLobbyBackend.cs" Link="Platforms/Android/AndroidLobbyBackend.cs" />

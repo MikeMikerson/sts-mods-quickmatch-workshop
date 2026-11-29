@@ -878,12 +878,31 @@ public class VoiceTests
         match.BobVoice.Receive(Carol, Packet(0, starts: true));
         Assert.False(match.BobVoice.IsSpeaking(Carol));
         Assert.Null(match.BobVoice.StatusOf(Carol));
-        for (uint i = 0; i < 200; i++)
+        const uint Flood = VoiceSession.MaxPacketsPerSecond + 40;
+        for (uint seq = 0; seq < Flood; seq++)
         {
-            match.BobVoice.Receive(Alice, Packet(i));
+            match.BobVoice.Receive(Alice, Packet(seq, count: 1));
         }
-        // Only the first 60 of the second were taken: at most 50 frames wait.
-        match.BobVoice.Update(0);
-        Assert.True(match.BobOutput.Played.Count <= VoiceSession.OutputQueueSamples);
+        Assert.Equal(VoiceSession.MaxPacketsPerSecond, match.BobCodec.Decoded);
+
+        // The next second takes packets again.
+        match.BobVoice.Update(1000);
+        match.BobVoice.Receive(Alice, Packet(Flood, count: 1));
+        Assert.Equal(VoiceSession.MaxPacketsPerSecond + 1, match.BobCodec.Decoded);
+    }
+
+    [Fact]
+    public void Turning_on_strangers_start_muted_drops_what_a_stranger_already_sent()
+    {
+        var match = new Match();
+        match.AliceVoice.SetMic(true);
+        match.Run(60, f => Tone(f, -25));
+        Assert.True(Db(match.BobOutput.Played.ToArray()) > -40);
+
+        match.BobMutes.StrangersStartMuted = true;
+        match.BobVoice.DropMutedAudio();
+        match.BobOutput.Played.Clear();
+        match.Run(20, f => Tone(f, -25));
+        Assert.Empty(match.BobOutput.Played);
     }
 }

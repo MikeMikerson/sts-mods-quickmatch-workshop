@@ -80,10 +80,12 @@ internal sealed class SocketVoiceControl : IDisposable
                     continue;
                 }
                 Marshal.Copy(message.m_pData, _buffer, 0, message.m_cbSize);
-                if (SocketVoiceWire.Read(_buffer.AsSpan(0, message.m_cbSize), _lobby, sender, _host, _route) && !Switched)
+                // Steam voice stays until a relay route takes over.
+                if (SocketVoiceWire.Read(_buffer.AsSpan(0, message.m_cbSize), _lobby, sender, _host, _route) && !Switched
+                    && onSwitch?.Invoke() is { } route)
                 {
                     Switched = true;
-                    Attach(onSwitch?.Invoke());
+                    Attach(route);
                 }
             }
             finally

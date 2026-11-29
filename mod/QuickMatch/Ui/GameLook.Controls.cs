@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Reflection;
 using Godot;
 using MegaCrit.Sts2.addons.mega_text;
 using MegaCrit.Sts2.Core.ControllerInput;
@@ -27,6 +26,8 @@ internal static partial class GameLook
     private const string SliderScene = "res://scenes/screens/settings_slider.tscn";
     private const string TabScene = "res://scenes/screens/settings_tab.tscn";
     private const string PaginatorLabel = "LabelContainer/Mask/Label";
+    private const string PaginatorLeft = "LeftArrow";
+    private const string PaginatorRight = "RightArrow";
     private const string SliderRowName = "SliderRow";
 
     // The settings buttons' text and outline.
@@ -38,9 +39,6 @@ internal static partial class GameLook
     private static readonly Color RedOutline = new(0.36f, 0.1944f, 0.144f);
     // Grey, as the game's disabled arrows are.
     private static readonly Color DisabledModulate = new(0.5f, 0.5f, 0.5f, 0.8f);
-
-    private static readonly FieldInfo? PaginatorOptions = typeof(NPaginator).GetField("_options", BindingFlags.NonPublic | BindingFlags.Instance);
-    private static readonly FieldInfo? PaginatorIndex = typeof(NPaginator).GetField("_currentIndex", BindingFlags.NonPublic | BindingFlags.Instance);
 
     // The settings screen's slider row, wired as the game's own settings slider wires it (the keyboard moves it 5 at a time).
     public static Control? Slider(string name, int value, int most, Action<int> changed)
@@ -138,7 +136,8 @@ internal static partial class GameLook
 
     public static Choice? Paginator(string name, IReadOnlyList<string> options, int index, Action<int> changed)
     {
-        if (WithScript(PaginatorScene, PaginatorScript) is not NPaginator paginator || PaginatorOptions == null || PaginatorIndex == null)
+        if (WithScript(PaginatorScene, PaginatorScript) is not NPaginator paginator
+            || paginator.GetNodeOrNull<NButton>(PaginatorLeft) is not { } left || paginator.GetNodeOrNull<NButton>(PaginatorRight) is not { } right)
         {
             MainFile.Logger.Warn("game look: no paginator; the game's scene or script is missing");
             return null;
@@ -146,7 +145,7 @@ internal static partial class GameLook
         paginator.Name = name;
         paginator.CustomMinimumSize = new Vector2(324, 64);
         paginator.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
-        return new Choice(paginator, options, index, changed);
+        return new Choice(paginator, left, right, options, index, changed);
     }
 
     public static NTickbox? Tickbox(string name, bool on, Action<bool> toggled)
@@ -295,80 +294,67 @@ internal static partial class GameLook
         }
     }
 
-    // The game's paginator with our options, its label shown and its index followed.
+    // The game's paginator showing our options. The options and the index are ours, since the game's list is filled only
+    // by its own subclasses, and they page on the presses the game's paginator pages on: its arrows, and left and right.
     internal sealed class Choice
     {
         private readonly NPaginator _paginator;
         private readonly Action<int> _changed;
         private List<string> _options = new();
-        private int _shown;
-        private SceneTree? _tree;
+        private int _index;
 
-        public Choice(NPaginator paginator, IReadOnlyList<string> options, int index, Action<int> changed)
+        public Choice(NPaginator paginator, NButton left, NButton right, IReadOnlyList<string> options, int index, Action<int> changed)
         {
             _paginator = paginator;
             _changed = changed;
             SetOptions(options, index);
             paginator.Ready += Show;
-            paginator.TreeEntered += () =>
+            left.Connect(NClickableControl.SignalName.Released, Callable.From<NButton>(_ => Page(-1)));
+            right.Connect(NClickableControl.SignalName.Released, Callable.From<NButton>(_ => Page(1)));
+            paginator.GuiInput += input =>
             {
-                _tree = paginator.GetTree();
-                _tree.ProcessFrame += Follow;
-            };
-            paginator.TreeExiting += () =>
-            {
-                if (_tree != null)
+                if (input.IsActionPressed(MegaInput.left))
                 {
-                    _tree.ProcessFrame -= Follow;
+                    Page(-1);
                 }
-                _tree = null;
+                else if (input.IsActionPressed(MegaInput.right))
+                {
+                    Page(1);
+                }
             };
         }
 
         public Control Node => _paginator;
 
-        public int Index => PaginatorIndex?.GetValue(_paginator) is int index ? index : 0;
-
         // Replaces the texts and the index shown, without calling back.
         public void SetOptions(IReadOnlyList<string> options, int index)
         {
             _options = new List<string>(options);
-            if (PaginatorOptions?.GetValue(_paginator) is List<string> list)
-            {
-                list.Clear();
-                list.AddRange(_options);
-            }
-            _shown = Math.Clamp(index, 0, Math.Max(0, _options.Count - 1));
-            PaginatorIndex?.SetValue(_paginator, _shown);
+            _index = Math.Clamp(index, 0, Math.Max(0, _options.Count - 1));
             if (_paginator.IsNodeReady())
             {
                 Show();
             }
         }
 
-        private void Show()
+        private void Page(int step)
         {
-            if (_paginator.GetNodeOrNull<MegaLabel>(PaginatorLabel) is { } label && _shown < _options.Count)
+            if (_options.Count < 2)
             {
-                label.SetTextAutoSize(_options[_shown]);
+                return;
             }
+            _index = (_index + step + _options.Count) % _options.Count;
+            // After the game's own paging of the same press, which slides the label's old text out.
+            Callable.From(Show).CallDeferred();
+            _changed(_index);
         }
 
-        // The game's paginator calls no one when its index moves, so its index is read once a frame.
-        private void Follow()
+        private void Show()
         {
-            if (!GodotObject.IsInstanceValid(_paginator))
+            if (GodotObject.IsInstanceValid(_paginator) && _paginator.GetNodeOrNull<MegaLabel>(PaginatorLabel) is { } label && _index < _options.Count)
             {
-                return;
+                label.SetTextAutoSize(_options[_index]);
             }
-            int now = Index;
-            if (now == _shown || now < 0 || now >= _options.Count)
-            {
-                return;
-            }
-            _shown = now;
-            Show();
-            _changed(now);
         }
     }
 }

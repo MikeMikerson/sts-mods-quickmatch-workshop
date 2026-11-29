@@ -5,7 +5,7 @@ using Xunit;
 namespace QuickMatch.Tests.Android;
 
 /// <summary>
-/// The bridge against stand-ins with the shape of launcher 0.3.17's classes (read from its APK):
+/// The bridge against stand-ins matching the Android launcher's Steam session types:
 /// AndroidSteamCredentialStore (internal, Load, HasCredentials, AccountName, RefreshToken),
 /// AndroidLogger (internal), ILogger, and SteamConnection (ctor, Client, State, Apps, idle hold).
 /// </summary>

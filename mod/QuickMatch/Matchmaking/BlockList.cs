@@ -105,14 +105,14 @@ public sealed class BlockList
         _removedAt.Clear();
         foreach (BlockedPlayer player in players)
         {
-            if (BlockPolicy.IsIndividual(player.Id))
+            if (player != null && BlockPolicy.IsIndividual(player.Id))
             {
                 _players[player.Id] = player;
             }
         }
         foreach (RemovedPlayer player in removed ?? [])
         {
-            if (BlockPolicy.IsIndividual(player.Id) && !_players.ContainsKey(player.Id))
+            if (player != null && BlockPolicy.IsIndividual(player.Id) && !_players.ContainsKey(player.Id))
             {
                 _removedAt[player.Id] = player.At;
             }

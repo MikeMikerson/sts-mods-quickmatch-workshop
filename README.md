@@ -12,7 +12,8 @@ Windows and macOS players can join the same run.
 - **Match Options**: the game mode (Standard, or Blitz and Dread once unlocked), the party size (2, 3, 4 or
   Any), the Ascension and voice chat on or off. Searches match those preferences.
 - **Voice chat** starts with your mic muted. Mute another player or adjust their volume during a run.
-  Choose **No Voice** to play without sending or receiving voice.
+  With **Voice chat** off in Match Options, you send and hear no voice, and you meet only players who also
+  turned it off.
 - **Emotes**: the button beside your name pops a status icon over your character, so teammates with Quick Match see that your
   hand can apply Vulnerable, Weak, Strength or Poison, or that you are asking who can. It works with or without
   voice, uses the game's own icons, and you can hide any player's emotes.
@@ -34,9 +35,10 @@ Start the game with Steam running and allow mods when prompted.
 
 ## Compatibility
 
-- Everyone needs the same game version and gameplay mods. Players using Quick Match need version 0.31.0
-  to play with this release. Friends using the base game can join a desktop host by Steam invite or link.
-- Supports stable v0.111.1 and the v0.113 beta. Blitz and Dread need the beta.
+- Everyone needs the same game version and gameplay mods. Players using Quick Match need version 0.32.0.
+  Friends using the base game can join a desktop host by Steam invite or link.
+- Supports stable v0.111.1 and the v0.114 beta. On an older beta, Quick Match stays off until you update the
+  game. Blitz and Dread need the beta.
 - The game uses a separate save profile when mods are enabled. Unlocks start fresh there.
 - A game update can turn a Quick Match feature off until Quick Match is updated. The log says which.
 
@@ -49,9 +51,24 @@ Start the game with Steam running and allow mods when prompted.
   behavior for the rest of that run. To get back together, the original host reopens the multiplayer save
   and shares a fresh invite.
 
+## Connections and privacy
+
+When everyone is on Windows or macOS, the game uses Steam for co-op and voice. In cross-platform matches where
+players can't all use that connection, Quick Match uses a relay to reduce the delay between playing a card and
+seeing it resolve, and to carry voice chat for players who chose it. If the relay is unavailable, gameplay falls
+back to Steam lobby chat, while cross-platform and phone voice requires the relay.
+
+Quick Match encrypts game messages and voice before sending them. The relay sees each player's IP address and
+Steam ID, along with message sizes and timing. It can't read your moves or hear your conversation. The relay
+runs on Cloudflare. It never records voice or saves game messages, and it keeps no log of IP addresses or
+Steam IDs and no history of who played together. To limit spam, the relay hashes each IPv4 address or IPv6 /64 prefix with
+unsalted SHA-256 and keeps the first eight bytes of the hash in memory for up to an hour. An IPv4 address
+can still be recovered by trying all possible addresses.
+
 ## Reporting a problem
 
-Post in the Workshop page's Discussions, or open an issue here. Say what you did and what happened, and paste
+Post in the Workshop page's Discussions, or open an issue at
+https://github.com/MikeMikerson/sts-mods-quickmatch-workshop/issues. Say what you did and what happened, and paste
 the lines starting with `[QuickMatch]` from the game's log:
 
 - macOS: `~/Library/Application Support/SlayTheSpire2/logs/godot.log`
@@ -60,8 +77,8 @@ the lines starting with `[QuickMatch]` from the game's log:
 ## Building from source
 
 Needs the .NET SDK 10.0 (`global.json`) and the game from Steam. Quick Match is built once for each supported
-game version, against that version's game files, so the build also needs the stable branch's files. Download
-them with Steam's console (`steam://open/console`, then `download_depot 2868840 2868843`).
+game version, against that version's game files, so the build also needs the stable branch's files. Steam's
+console (`steam://open/console`) downloads them with `download_depot 2868840 2868843`.
 
 ```sh
 export STS2_STABLE_DATA="/path/to/stable/data_sts2_linuxbsd_x86_64"
@@ -77,4 +94,6 @@ to a copy of the beta's data folder.
 ## License
 
 MIT, see `LICENSE`. Quick Match contains no code or files from the game.
-The bundled Concentus Opus codec carries its own license in `LICENSE-Concentus`.
+The bundled Concentus Opus codec carries its own license in `mod/QuickMatch/ThirdParty/Concentus/LICENSE`
+in this repository (`LICENSE-Concentus` in desktop and Android releases, `LICENSE-Concentus.txt` in the
+iPhone ZIP).

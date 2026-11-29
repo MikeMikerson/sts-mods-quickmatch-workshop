@@ -1,3 +1,4 @@
+using System;
 using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
@@ -14,11 +15,19 @@ internal sealed class ChatClient : NetClient, IChatClientEvents
 {
     private readonly ILobbyBackend _backend;
     private readonly ChatClientCore _core;
+    private readonly Action<string> _warn;
+    private bool _dropLogged;
 
     public ChatClient(INetClientHandler handler, ILobbyBackend backend)
+        : this(handler, backend, MainFile.Logger.Warn)
+    {
+    }
+
+    internal ChatClient(INetClientHandler handler, ILobbyBackend backend, Action<string> warn)
         : base(handler)
     {
         _backend = backend;
+        _warn = warn;
         _core = new ChatClientCore(backend, this, ChatClock.Now, ChatClock.NewSession(), message => MainFile.Logger.Info($"chat client: {message}"),
             RelayTransport.Current, offersSockets: QuickMatchHostService.HasSockets);
     }
@@ -84,7 +93,18 @@ internal sealed class ChatClient : NetClient, IChatClientEvents
 
     void IChatClientEvents.Data(byte[] data, bool reliable, byte channel)
     {
-        _handler.OnPacketReceived(_core.Host, data, reliable ? NetTransferMode.Reliable : NetTransferMode.Unreliable, channel);
+        try
+        {
+            _handler.OnPacketReceived(_core.Host, data, reliable ? NetTransferMode.Reliable : NetTransferMode.Unreliable, channel);
+        }
+        catch (Exception e)
+        {
+            if (!_dropLogged)
+            {
+                _dropLogged = true;
+                _warn($"chat client: dropped unreadable message from {_core.Host} ({e.Message}); later drops are not logged");
+            }
+        }
     }
 
     private static Task NextFrame(CancellationToken ct) => GodotDelay.Seconds(0.05, ct);

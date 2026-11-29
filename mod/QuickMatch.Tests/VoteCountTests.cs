@@ -116,6 +116,25 @@ public class VoteCountTests
     }
 
     [Fact]
+    public void AYesThatComesAfterAPassStartsNoNewVote()
+    {
+        // D is still here until the host sends them away, and C's Yes, sent before the pass reached C, comes after it.
+        HashSet<ulong> lobby = Players(Host, B, C, D);
+        KickVote host = Vote(Host);
+        host.Receive(B, D, true, Host, lobby, 0);
+        Assert.Equal(VoteOutcome.Passed, host.Receive(Host, D, true, Host, lobby, 1));
+        Assert.Equal(VoteOutcome.Ignored, host.Receive(C, D, true, Host, lobby, 2));
+        Assert.Equal(0UL, host.Target);
+
+        KickVote b = Vote(B);
+        b.Receive(B, D, true, Host, lobby, 0);
+        b.Receive(Host, D, true, Host, lobby, 1);
+        Assert.Equal(VoteOutcome.Passed, b.ReceiveResult(Host, D, VoteOutcome.Passed, lobby, 1));
+        Assert.Equal(VoteOutcome.Ignored, b.Receive(C, D, true, Host, lobby, 2));
+        Assert.Equal(0UL, b.Target);
+    }
+
+    [Fact]
     public void AResultFromAnyoneButTheDeciderIsIgnored()
     {
         HashSet<ulong> lobby = Players(Host, B, C, D);

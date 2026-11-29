@@ -49,7 +49,9 @@ internal static partial class Matchmaker
                 return;
             }
             int here = SettledGroupSize();
-            if (here != count)
+            // With no guest here, 0 is the game's players, its peers and Steam's members disagreeing for a moment (as when
+            // a joiner is turned away), not a join or leave, so it does not start the wait again.
+            if (here != count && (here != 0 || GuestPlayers.Count > 0))
             {
                 count = here;
                 since = Seconds();

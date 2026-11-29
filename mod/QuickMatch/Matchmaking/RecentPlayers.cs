@@ -47,7 +47,7 @@ public sealed class RecentPlayers
         _players.Clear();
         foreach (RecentPlayer player in saved)
         {
-            if (BlockPolicy.IsIndividual(player.Id) && _players.All(p => p.Id != player.Id))
+            if (player != null && BlockPolicy.IsIndividual(player.Id) && _players.All(p => p.Id != player.Id))
             {
                 _players.Add(player);
             }

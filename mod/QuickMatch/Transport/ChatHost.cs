@@ -45,15 +45,24 @@ internal sealed class ChatHost : AbstractTestNetHost, IChatHostEvents
     public override async Task<NetErrorInfo?> StartHost(int maxClients)
     {
         MainFile.Logger.Info($"starting lobby chat host for {maxClients}, our id {NetId}");
-        // Friends only at first, as the game's host; QuickMatch publishes it once it is described.
-        ulong? lobby = await _backend.CreateAsync(LobbyKind.FriendsOnly, maxClients, CancellationToken.None);
-        if (lobby is not { } id)
+        try
         {
-            return new NetErrorInfo(NetError.FailedToHost, selfInitiated: true);
+            // Friends only at first, as the game's host; QuickMatch publishes it once it is described.
+            ulong? lobby = await _backend.CreateAsync(LobbyKind.FriendsOnly, maxClients, CancellationToken.None);
+            if (lobby is not { } id)
+            {
+                _core.Route?.Dispose();
+                return new NetErrorInfo(NetError.FailedToHost, selfInitiated: true);
+            }
+            LobbyId = id;
+            _core.Start(id);
+            return null;
         }
-        LobbyId = id;
-        _core.Start(id);
-        return null;
+        catch
+        {
+            _core.Route?.Dispose();
+            throw;
+        }
     }
 
     public override void Update()

@@ -66,6 +66,7 @@ internal sealed class PlayerWindow
             state.Add(Loc.With("QUICKMATCH.PLAYER.cooling", "time", BlockPlayers.ClockTime(at)));
         }
         _window = new GameWindow(tree, NodeName, _name, string.Join(" ", state), 960, Close);
+        _window.Page.TreeExiting += Close;
 
         Button? safe = null;
         foreach (PlayerControl control in controls)
@@ -116,7 +117,12 @@ internal sealed class PlayerWindow
     // Runs each frame: the player's voice state (speaking, mic on, muted by you) and Mute's words.
     private void Refresh()
     {
-        if (_voiceState == null || _mute == null || VoiceChat.Session is not { } session)
+        if (!GodotObject.IsInstanceValid(_window.Page))
+        {
+            Close();
+            return;
+        }
+        if (_voiceState == null || _mute == null || !GodotObject.IsInstanceValid(_voiceState) || !GodotObject.IsInstanceValid(_mute) || VoiceChat.Session is not { } session)
         {
             return;
         }
@@ -134,7 +140,7 @@ internal sealed class PlayerWindow
     private void ToggleEmotes()
     {
         EmoteRoom.Gate.SetHidden(_player, !EmoteRoom.Gate.IsHidden(_player));
-        if (_hideEmotes != null)
+        if (_hideEmotes != null && GodotObject.IsInstanceValid(_hideEmotes))
         {
             GameLook.SetText(_hideEmotes, EmotesText(_player));
         }
@@ -178,7 +184,10 @@ internal sealed class PlayerWindow
             return;
         }
         _open = null;
-        _tree.ProcessFrame -= Refresh;
+        if (GodotObject.IsInstanceValid(_tree))
+        {
+            _tree.ProcessFrame -= Refresh;
+        }
         _window.Free();
     }
 }

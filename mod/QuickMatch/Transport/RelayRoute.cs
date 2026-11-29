@@ -138,6 +138,8 @@ internal sealed partial class RelayRoute : IDisposable
     /// <summary>A peer was in the room during this connection; a connection no peer used is not renewed.</summary>
     private bool _sessionUsed;
     private bool _stopped;
+
+    internal bool IsStopped => _stopped;
     private bool _reportedBadMessage;
     private bool _reportedBadVoice;
     private bool _reportedWrongTag;

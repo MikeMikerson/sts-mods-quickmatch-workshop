@@ -74,6 +74,9 @@ internal sealed class ChatHostCore : IChatLinkEvents
 
     public ChatLink Link => _link;
 
+    /// <summary>Rejects a Hello from any peer already connected on another transport (for example, Steam sockets).</summary>
+    public Func<ulong, bool>? IsConnectedElsewhere { get; set; }
+
     /// <summary>Starts serving a lobby we created and are in.</summary>
     public void Start(ulong lobby)
     {
@@ -145,6 +148,7 @@ internal sealed class ChatHostCore : IChatLinkEvents
     {
         if (!_running)
         {
+            _route?.Dispose();
             return;
         }
         long now = _clock();
@@ -173,6 +177,12 @@ internal sealed class ChatHostCore : IChatLinkEvents
             // Its Hello crossed our Welcome, or the Welcome was lost: say it again.
             _link.QueueWelcome(sender, _clock());
             return true;
+        }
+        if (IsConnectedElsewhere?.Invoke(sender) == true)
+        {
+            _log?.Invoke($"rejected Hello from {sender}: already connected on another transport");
+            _link.QueueReject(sender, ChatReasons.InvalidJoin, _clock());
+            return false;
         }
         if (!_backend.Members(_lobby).Contains(sender))
         {

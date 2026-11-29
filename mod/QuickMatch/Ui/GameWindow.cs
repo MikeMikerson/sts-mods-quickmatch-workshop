@@ -69,8 +69,8 @@ internal sealed class GameWindow
         if (hotkeys != null)
         {
             hotkeys.AddBlockingScreen(_layer);
-            hotkeys.PushHotkeyReleasedBinding(MegaInput.pauseAndBack, _close);
-            hotkeys.PushHotkeyReleasedBinding(MegaInput.cancel, _close);
+            GameVersions.PushHotkeyReleased(hotkeys, MegaInput.pauseAndBack, _layer, _close);
+            GameVersions.PushHotkeyReleased(hotkeys, MegaInput.cancel, _layer, _close);
         }
     }
 
@@ -100,10 +100,10 @@ internal sealed class GameWindow
     public void Free()
     {
         NHotkeyManager? hotkeys = NHotkeyManager.Instance;
-        if (hotkeys != null)
+        if (hotkeys != null && GodotObject.IsInstanceValid(_layer))
         {
-            hotkeys.RemoveHotkeyReleasedBinding(MegaInput.cancel, _close);
-            hotkeys.RemoveHotkeyReleasedBinding(MegaInput.pauseAndBack, _close);
+            GameVersions.RemoveHotkeyReleased(hotkeys, MegaInput.cancel, _layer, _close);
+            GameVersions.RemoveHotkeyReleased(hotkeys, MegaInput.pauseAndBack, _layer, _close);
             hotkeys.RemoveBlockingScreen(_layer);
         }
         if (GodotObject.IsInstanceValid(_layer))

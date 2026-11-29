@@ -28,6 +28,9 @@ public static class DropPolicy
         ("MegaCrit.Sts2.Core.Combat.CombatTurnState", "PlayersReadyToBeginEnemyTurn"),
         ("MegaCrit.Sts2.Core.Multiplayer.Game.ActChangeSynchronizer", "_readyPlayers"),
         ("MegaCrit.Sts2.Core.Multiplayer.Game.TreasureRoomRelicSynchronizer", "_votes"),
+#if !GAME_0111
+        ("MegaCrit.Sts2.Core.Multiplayer.Game.TreasureRoomRelicSynchronizer", "_currentRound"),
+#endif
         ("MegaCrit.Sts2.Core.Multiplayer.Game.EventSynchronizer", "_canonicalEvent"),
         ("MegaCrit.Sts2.Core.Multiplayer.Game.EventSynchronizer", "_playerVotes"),
         ("MegaCrit.Sts2.Core.Multiplayer.Game.EventSynchronizer", "_pageIndex"),
@@ -83,8 +86,8 @@ public static class DropPolicy
         return cast.Count == 0 ? null : cast[roll(cast.Count)];
     }
 
-    // Enemy block in a fight of fighters players, as the game's MultiplayerScalingModel (v0.113.1) scales it for the
-    // run's players: times the count for one or two, else the count times the act's factor.
+    // Enemy block in a fight of fighters players, as the game's MultiplayerScalingModel scales it for the run's
+    // players: times the count for one or two, else the count times the act's factor.
     public static decimal BlockScale(int fighters, decimal actFactor)
     {
         return fighters <= 2 ? Math.Max(1, fighters) : fighters * actFactor;

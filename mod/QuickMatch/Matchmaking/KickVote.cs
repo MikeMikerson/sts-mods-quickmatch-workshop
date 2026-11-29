@@ -21,9 +21,9 @@ public enum VoteOutcome
 // (lobby chat, whose sender Steam stamps, so nobody can vote in another player's name); the host carries it out. A
 // majority of the other QuickMatch players present when it starts must vote Yes. Guests can be targets.
 // Starting a vote is a Yes; a vote lasts 30 seconds; no answer, and a voter who leaves, count as No. Only clients
-// can be voted out (the host carries the removal out). Each player can start one vote in 2 minutes, a failed vote
-// against a player cannot start again for 5 minutes, and one vote runs at a time. Times are in seconds on the caller's
-// own clock.
+// can be voted out (the host carries the removal out). Each player can start one vote in 2 minutes, no vote against a
+// player starts for 5 minutes after one against them failed or passed, and one vote runs at a time. Times are in
+// seconds on the caller's own clock.
 //
 // One count decides: the Decider, the host for a vote against a client and the starter for one against the host, counts
 // on its own clock and sends the result; every other peer acts on that result (ReceiveResult), not on its own clock. A
@@ -45,7 +45,9 @@ public sealed class KickVote
     private readonly HashSet<ulong> _yes = new();
     private readonly HashSet<ulong> _no = new();
     private readonly Dictionary<ulong, double> _lastStart = new();
-    private readonly Dictionary<ulong, double> _failedAt = new();
+    // When the last vote against each player failed or passed. A player voted out stays a member until the host sends
+    // them away, so a Yes sent before the pass reached its voter must not start a new vote against them.
+    private readonly Dictionary<ulong, double> _decidedAt = new();
     // When the decider's Passed reached us while we did not have its Yes votes yet.
     private double? _passClaimedAt;
 
@@ -90,7 +92,7 @@ public sealed class KickVote
         {
             return false;
         }
-        return !(_failedAt.TryGetValue(target, out double failed) && now - failed < RetrySameSeconds);
+        return !(_decidedAt.TryGetValue(target, out double decided) && now - decided < RetrySameSeconds);
     }
 
     // A Yes with no vote running starts one, if CanStart allows it.
@@ -140,7 +142,7 @@ public sealed class KickVote
         switch (result)
         {
             case VoteOutcome.Failed:
-                _failedAt[Target] = now;
+                _decidedAt[Target] = now;
                 Finish();
                 return VoteOutcome.Failed;
             case VoteOutcome.Ended:
@@ -167,7 +169,7 @@ public sealed class KickVote
         _yes.Clear();
         _no.Clear();
         _lastStart.Clear();
-        _failedAt.Clear();
+        _decidedAt.Clear();
     }
 
     private VoteOutcome Evaluate(IReadOnlyCollection<ulong> members, double now)
@@ -186,12 +188,13 @@ public sealed class KickVote
         int needed = YesNeeded;
         if (yes >= needed)
         {
+            _decidedAt[Target] = now;
             Finish();
             return VoteOutcome.Passed;
         }
         if (yes + waiting < needed || now - StartedAt >= VoteSeconds)
         {
-            _failedAt[Target] = now;
+            _decidedAt[Target] = now;
             Finish();
             return VoteOutcome.Failed;
         }
@@ -207,12 +210,13 @@ public sealed class KickVote
             // Every voter's Yes counts here, present or not: the decider counted only present ones.
             if (_yes.Count >= YesNeeded)
             {
+                _decidedAt[Target] = now;
                 Finish();
                 return VoteOutcome.Passed;
             }
             if (now - claimed >= SupportWaitSeconds)
             {
-                _failedAt[Target] = now;
+                _decidedAt[Target] = now;
                 Finish();
                 return VoteOutcome.Failed;
             }
@@ -225,7 +229,7 @@ public sealed class KickVote
                 Finish();
                 return VoteOutcome.Ended;
             }
-            _failedAt[Target] = now;
+            _decidedAt[Target] = now;
             Finish();
             return VoteOutcome.Failed;
         }

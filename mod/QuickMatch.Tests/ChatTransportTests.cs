@@ -331,6 +331,28 @@ public class ChatTransportTests
     }
 
     [Fact]
+    public void FirstPiecesDoNotReserveTheSizeTheyClaim()
+    {
+        var link = new ChatLink(HostId, 1, new LinkRecorder { FollowsHellos = true });
+        var buffer = new byte[ChatLink.MaxMessageBytes];
+        ChatFraming.WriteHeader(buffer, 7, 1);
+        int end = ChatFraming.HeaderSize;
+        end += ChatFraming.WriteValueFrame(buffer.AsSpan(end), FrameKind.Hello, HostId, ChatHostCore.Protocol);
+        const int pieces = 8;
+        for (int i = 0; i < pieces; i++)
+        {
+            end += ChatFraming.WriteDataFrame(buffer.AsSpan(end), HostId, true, 0, ChatLink.MaxGameMessageBytes, 0, []);
+        }
+        byte[] message = buffer[..end];
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        link.Receive(ClientId, message, 0);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.True(allocated < ChatLink.MaxGameMessageBytes, $"{pieces} empty first pieces allocated {allocated} bytes");
+    }
+
+    [Fact]
     public void LostLobbyMessagesAreSentAgain()
     {
         Session s = Session.Hosting();
@@ -584,11 +606,268 @@ public class ChatTransportTests
         }
     }
 
+    [Fact]
+    public void RepeatedNacksDoNotStarveNewOutgoingMessages()
+    {
+        var events = new LinkRecorder { FollowsHellos = true };
+        var link = new ChatLink(HostId, 100, events);
+        long now = 0;
+        var sentSeqs = new List<uint>();
+
+        bool Send(byte[] message, int length, ulong target)
+        {
+            Assert.True(ChatFraming.TryReadHeader(message.AsSpan(0, length).ToArray(), out _, out uint seq));
+            sentSeqs.Add(seq);
+            return true;
+        }
+
+        // Establish peer and send 3 initial messages (seq 1..3).
+        link.Receive(ClientId, BuildHelloMessage(200, 1, HostId, ChatHostCore.Protocol, count: 1), now);
+        for (int i = 0; i < 3; i++)
+        {
+            now += ChatLink.MinSendIntervalMs;
+            link.QueueData(ClientId, [(byte)(i + 1)], 1, reliable: true, channel: 0, now);
+            link.Tick(now, Send);
+        }
+        Assert.Equal([1u, 2u, 3u], sentSeqs);
+
+        // Peer NACKs seq 1..3 while 3 new outgoing messages are queued one per tick.
+        uint clientSeq = 2;
+        link.Receive(ClientId, BuildNackMessage(200, clientSeq++, HostId, 100, 1, 3), now);
+        var order = new List<uint>();
+        var deliveredPayloads = new List<byte>();
+        for (int i = 0; i < 6; i++)
+        {
+            now += ChatLink.MinSendIntervalMs;
+            if (i < 3)
+            {
+                link.QueueData(ClientId, [(byte)(10 + i)], 1, reliable: true, channel: 0, now);
+            }
+            link.Tick(now, (message, length, target) =>
+            {
+                byte[] slice = message.AsSpan(0, length).ToArray();
+                Assert.True(ChatFraming.TryReadHeader(slice, out _, out uint seq));
+                order.Add(seq);
+                if (seq >= 4)
+                {
+                    int pos = ChatFraming.HeaderSize;
+                    while (ChatFraming.TryReadFrame(slice, ref pos, out Frame frame))
+                    {
+                        if (frame.Kind == FrameKind.Data)
+                        {
+                            deliveredPayloads.Add(slice[frame.PayloadStart]);
+                        }
+                    }
+                }
+                return true;
+            });
+        }
+
+        // Resends (1, 2, 3) interleave with new messages (4, 5) instead of starving SendNext.
+        Assert.Equal([1u, 4u, 2u, 5u, 3u], order);
+        Assert.Equal(new byte[] { 10, 11, 12 }, deliveredPayloads);
+    }
+
+    [Fact]
+    public void SameSequenceIsNotResentBeyondCooldownOrLimit()
+    {
+        var events = new LinkRecorder { FollowsHellos = true };
+        var link = new ChatLink(HostId, 100, events);
+        long now = 0;
+        int seq1Sends = 0;
+
+        bool Send(byte[] message, int length, ulong target)
+        {
+            if (ChatFraming.TryReadHeader(message.AsSpan(0, length).ToArray(), out _, out uint seq) && seq == 1)
+            {
+                seq1Sends++;
+            }
+            return true;
+        }
+
+        link.Receive(ClientId, BuildHelloMessage(200, 1, HostId, ChatHostCore.Protocol, count: 1), now);
+        link.QueueData(ClientId, [1], 1, reliable: true, channel: 0, now);
+        link.Tick(now, Send);
+        Assert.Equal(1, seq1Sends);
+
+        // First NACK resends immediately.
+        uint clientSeq = 2;
+        now += ChatLink.MinSendIntervalMs;
+        link.Receive(ClientId, BuildNackMessage(200, clientSeq++, HostId, 100, 1, 1), now);
+        link.Tick(now, Send);
+        Assert.Equal(2, seq1Sends);
+
+        // Immediate repeat NACK inside cooldown is suppressed.
+        now += ChatLink.MinSendIntervalMs;
+        link.Receive(ClientId, BuildNackMessage(200, clientSeq++, HostId, 100, 1, 1), now);
+        link.Tick(now, Send);
+        Assert.Equal(2, seq1Sends);
+
+        // Even spaced past cooldown, total resends of seq 1 are capped at MaxNacks.
+        for (int i = 0; i < 10; i++)
+        {
+            now += ChatLink.NackIntervalMs;
+            link.Receive(ClientId, BuildNackMessage(200, clientSeq++, HostId, 100, 1, 1), now);
+            link.Tick(now, Send);
+        }
+        Assert.Equal(1 + ChatLink.MaxNacks, seq1Sends);
+    }
+
+    [Fact]
+    public void NackRangeEndingAtUIntMaxDoesNotWrapAround()
+    {
+        var events = new LinkRecorder { FollowsHellos = true };
+        var link = new ChatLink(HostId, 100, events);
+        long now = 0;
+        int sends = 0;
+
+        bool Send(byte[] message, int length, ulong target)
+        {
+            sends++;
+            return true;
+        }
+
+        link.Receive(ClientId, BuildHelloMessage(200, 1, HostId, ChatHostCore.Protocol, count: 1), now);
+        link.QueueData(ClientId, [1], 1, reliable: true, channel: 0, now);
+        link.Tick(now, Send);
+        Assert.Equal(1, sends);
+
+        now += ChatLink.MinSendIntervalMs;
+        link.Receive(ClientId, BuildNackMessage(200, 2, HostId, 100, uint.MaxValue - 1, uint.MaxValue), now);
+        link.Receive(ClientId, BuildNackMessage(200, 3, HostId, 100, uint.MaxValue, uint.MaxValue), now);
+        for (int i = 0; i < 5; i++)
+        {
+            now += ChatLink.MinSendIntervalMs;
+            link.Tick(now, Send);
+        }
+
+        Assert.Equal(1, sends);
+    }
+
+    [Fact]
+    public void AskAgainNearUIntMaxDoesNotWrapNackRange()
+    {
+        var events = new LinkRecorder { FollowsHellos = true };
+        var link = new ChatLink(HostId, 100, events);
+        long now = 0;
+
+        // Hello at uint.MaxValue - 5 sets NextSeq = uint.MaxValue - 4; early message at uint.MaxValue leaves a 4-seq gap.
+        link.Receive(ClientId, BuildHelloMessage(200, uint.MaxValue - 5, HostId, ChatHostCore.Protocol, count: 1), now);
+        byte[] early = new byte[ChatFraming.HeaderSize];
+        ChatFraming.WriteHeader(early, 200, uint.MaxValue);
+        link.Receive(ClientId, early, now);
+
+        var nacks = new List<(uint From, uint To)>();
+        now += ChatLink.NackIntervalMs;
+        link.Tick(now, (message, length, _) =>
+        {
+            int pos = ChatFraming.HeaderSize;
+            byte[] slice = message.AsSpan(0, length).ToArray();
+            while (ChatFraming.TryReadFrame(slice, ref pos, out Frame frame))
+            {
+                if (frame.Kind == FrameKind.Nack)
+                {
+                    nacks.Add((frame.NackFrom, frame.NackTo));
+                }
+            }
+            return true;
+        });
+
+        Assert.Equal([(uint.MaxValue - 4, uint.MaxValue - 1)], nacks);
+    }
+
+    [Fact]
+    public void PackedHelloFramesInOneMessageAreHandledAtMostOnce()
+    {
+        // Unfollowed and rejected: 20 packed Hellos trigger OnHello once.
+        var rejectedEvents = new LinkRecorder { FollowsHellos = false };
+        var rejectedLink = new ChatLink(HostId, 100, rejectedEvents);
+        rejectedLink.Receive(ClientId, BuildHelloMessage(200, 1, HostId, 999, count: 20), 0);
+        Assert.Equal(1, rejectedEvents.Hellos);
+
+        // Unfollowed and accepted with a trailing Data frame: OnHello called once, Data still delivered.
+        var acceptedEvents = new LinkRecorder { FollowsHellos = true };
+        var acceptedLink = new ChatLink(HostId, 100, acceptedEvents);
+        acceptedLink.Receive(ClientId, BuildHelloMessage(200, 1, HostId, ChatHostCore.Protocol, count: 20, trailingData: [42]), 0);
+        Assert.Equal(1, acceptedEvents.Hellos);
+        Assert.Single(acceptedEvents.Data);
+        Assert.Equal(new byte[] { 42 }, acceptedEvents.Data[0]);
+
+        // Already followed: 20 packed Hellos trigger OnHello once.
+        acceptedLink.Receive(ClientId, BuildHelloMessage(200, 2, HostId, ChatHostCore.Protocol, count: 20), 100);
+        Assert.Equal(2, acceptedEvents.Hellos);
+    }
+
+    [Fact]
+    public void IncomingLobbyMessageOverMaxMessageBytesIsDroppedBeforeEarlyQueue()
+    {
+        var events = new LinkRecorder { FollowsHellos = true };
+        var link = new ChatLink(HostId, 100, events);
+        long now = 0;
+
+        link.Receive(ClientId, BuildHelloMessage(200, 1, HostId, ChatHostCore.Protocol, count: 1), now);
+
+        // Oversized in-order message is rejected (never delivers data).
+        byte[] oversizedInOrder = new byte[ChatLink.MaxMessageBytes + 1];
+        ChatFraming.WriteHeader(oversizedInOrder, 200, 2);
+        ChatFraming.WriteDataFrame(oversizedInOrder.AsSpan(ChatFraming.HeaderSize), HostId, true, 0, 1, 0, [7]);
+        link.Receive(ClientId, oversizedInOrder, now);
+        Assert.Empty(events.Data);
+
+        // 300 oversized out-of-order messages are rejected before peer.Early (no gap loss and no NACKs).
+        for (uint seq = 3; seq < 303; seq++)
+        {
+            byte[] oversizedEarly = new byte[ChatLink.MaxMessageBytes + 1];
+            ChatFraming.WriteHeader(oversizedEarly, 200, seq);
+            link.Receive(ClientId, oversizedEarly, now);
+        }
+
+        int nacksSent = 0;
+        now += ChatLink.NackIntervalMs;
+        link.Tick(now, (_, _, _) => { nacksSent++; return true; });
+
+        Assert.Empty(events.Lost);
+        Assert.Equal(0, nacksSent);
+    }
+
+    private static byte[] BuildHelloMessage(uint session, uint seq, ulong target, ushort protocol, int count, byte[]? trailingData = null)
+    {
+        var buffer = new byte[ChatLink.MaxMessageBytes];
+        ChatFraming.WriteHeader(buffer, session, seq);
+        int pos = ChatFraming.HeaderSize;
+        for (int i = 0; i < count; i++)
+        {
+            pos += ChatFraming.WriteValueFrame(buffer.AsSpan(pos), FrameKind.Hello, target, protocol);
+        }
+        if (trailingData != null)
+        {
+            pos += ChatFraming.WriteDataFrame(buffer.AsSpan(pos), target, true, 0, trailingData.Length, 0, trailingData);
+        }
+        return buffer.AsSpan(0, pos).ToArray();
+    }
+
+    private static byte[] BuildNackMessage(uint session, uint seq, ulong target, uint nackSession, uint first, uint last)
+    {
+        var buffer = new byte[ChatFraming.HeaderSize + ChatFraming.NackFrameSize];
+        ChatFraming.WriteHeader(buffer, session, seq);
+        ChatFraming.WriteNackFrame(buffer.AsSpan(ChatFraming.HeaderSize), target, nackSession, first, last);
+        return buffer;
+    }
+
     private sealed class LinkRecorder : IChatLinkEvents
     {
         public readonly List<(ulong, ushort)> Rejected = new();
+        public readonly List<byte[]> Data = new();
+        public readonly List<(ulong, LinkLoss)> Lost = new();
 
-        public bool OnHello(ulong sender, ushort protocol) => false;
+        public bool FollowsHellos;
+        public int Hellos;
+
+        public bool OnHello(ulong sender, ushort protocol)
+        {
+            Hellos++;
+            return FollowsHellos;
+        }
 
         public bool OnWelcome(ulong sender) => false;
 
@@ -598,13 +877,9 @@ public class ChatTransportTests
         {
         }
 
-        public void OnData(ulong sender, byte[] data, bool reliable, byte channel)
-        {
-        }
+        public void OnData(ulong sender, byte[] data, bool reliable, byte channel) => Data.Add(data);
 
-        public void OnLost(ulong peer, LinkLoss why)
-        {
-        }
+        public void OnLost(ulong peer, LinkLoss why) => Lost.Add((peer, why));
 
         public void OnRelayOffer(ulong sender, string region, byte[] key)
         {

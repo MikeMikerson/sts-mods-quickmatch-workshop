@@ -46,7 +46,7 @@ internal static partial class StandIn
     private static readonly HashSet<ulong> EnemyTurnSent = [];
     private static readonly HashSet<(MapLocation Source, int Generation, ulong Player)> MapSent = [];
     private static readonly HashSet<(int Act, ulong Player)> ActSent = [];
-    private static readonly HashSet<ulong> RelicSent = [];
+    private static readonly HashSet<(int Round, ulong Player)> RelicSent = [];
     private static object? _relicSession;
     private static bool _fillingEvent;
     private static readonly Dictionary<ulong, int> ResumeOwed = [];

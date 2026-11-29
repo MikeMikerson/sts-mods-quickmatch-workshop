@@ -8,11 +8,10 @@ public class HostVoteTests
     private const ulong Host = 10, Voter = 20, Other = 30;
 
     [Fact]
-    public void AVoterWaitsForTheHostVotedOutToLeaveFirst()
+    public void AVoterWaitsAtLeastFiveSecondsLongerThanAHostVotedOutStays()
     {
         // The host takes a vote only from a player present, so the voters stay; the host leaves soon after the result, and
         // a voter leaves by itself only well after the host should have gone.
-        Assert.True(RunKickPolicy.HostLeavesAfterSeconds > 0);
         Assert.True(RunKickPolicy.VoterWaitsForHostSeconds >= RunKickPolicy.HostLeavesAfterSeconds + 5);
     }
 

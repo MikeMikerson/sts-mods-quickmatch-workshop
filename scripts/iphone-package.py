@@ -2,12 +2,32 @@
 """Build the importable QuickMatch package using the launcher's net9.0 ModApi DLL."""
 
 import argparse
+import errno
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import zipfile
+
+
+def move_archive(src: Path, dst: Path) -> None:
+    try:
+        src.replace(dst)
+    except OSError as exc:
+        if exc.errno != errno.EXDEV:
+            raise
+        fd, tmp = tempfile.mkstemp(dir=dst.parent, prefix=f".{dst.name}.")
+        os.close(fd)
+        tmp_path = Path(tmp)
+        try:
+            shutil.copy2(src, tmp_path)
+            tmp_path.replace(dst)
+        except BaseException:
+            tmp_path.unlink(missing_ok=True)
+            raise
+        src.unlink(missing_ok=True)
 
 
 def main():
@@ -24,11 +44,11 @@ def main():
     subprocess.run(command, cwd=mod, check=True)
 
     manifest = json.loads((mod / "QuickMatch.json").read_text())
-    manifest["min_game_version"] = "0.113.1"
+    manifest["min_game_version"] = "0.114.0"
     version = manifest["version"].removeprefix("v")
     package = work / f"QuickMatch-{version}-iPhone.zip"
     work.mkdir(exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=work) as staging:
+    with tempfile.TemporaryDirectory() as staging:
         archive = Path(staging) / package.name
         with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as output:
             output.write(mod / "bin/iPhone/Release/net9.0/QuickMatch.dll", "QuickMatch.dll")
@@ -37,7 +57,7 @@ def main():
             output.write(mod / "ThirdParty/Concentus/LICENSE", "LICENSE-Concentus.txt")
             if (work / "QuickMatch.cfg").is_file():
                 output.write(work / "QuickMatch.cfg", "QuickMatch.cfg")
-        archive.replace(package)
+        move_archive(archive, package)
     print(package)
 
 

@@ -22,8 +22,15 @@ internal static partial class Regroup
         {
             return null;
         }
+        // A host disconnects a player of the run as Kicked only once a vote to remove them passed (LobbyGuard), which can
+        // be before our own count of that vote passes.
+        if (info.GetReason() == NetError.Kicked && votedHost == 0)
+        {
+            ForgetRunVotedOut(asHost: false);
+            return ReturnToMenuAsync();
+        }
         ulong oldHost = votedHost != 0 ? votedHost : RunRecord.Current.HostId;
-        LostHost? lost = info.GetReason() == NetError.Kicked && votedHost == 0 ? null : MigrationTurn(RunRecord.Current, oldHost);
+        LostHost? lost = MigrationTurn(RunRecord.Current, oldHost);
         string turn = lost?.HostAfter is { } after
             ? $", reopening the run ourselves after {after:0}s if no one has{(lost.Asks ? " and we say so when asked" : "")}"
             : "";
@@ -57,10 +64,7 @@ internal static partial class Regroup
     {
         try
         {
-            // Same as vanilla before it returns to the menu.
-            NCapstoneContainer.Instance?.Close();
-            NMapScreen.Instance?.Close(animateOut: false);
-            await NGame.Instance!.ReturnToMainMenuAfterRun();
+            await ReturnToMenuAsync();
             NMainMenu menu = await MainMenuAsync();
             menu.OpenMultiplayerSubmenu();
             QuickMatchHub.OpenForRejoin();
@@ -70,6 +74,14 @@ internal static partial class Regroup
         {
             MainFile.Logger.Error($"could not start the rejoin search: {e}");
         }
+    }
+
+    // As vanilla returns to the menu, without its error popup.
+    private static async Task ReturnToMenuAsync()
+    {
+        NCapstoneContainer.Instance?.Close();
+        NMapScreen.Instance?.Close(animateOut: false);
+        await NGame.Instance!.ReturnToMainMenuAfterRun();
     }
 }
 

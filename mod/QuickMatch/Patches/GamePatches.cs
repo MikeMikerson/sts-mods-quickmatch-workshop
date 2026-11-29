@@ -20,6 +20,7 @@ internal static class GamePatches
     {
         [GameFeature.StandIn] = DropPolicy.GameMembers,
         [GameFeature.Rejoin] = RejoinPolicy.GameMembers,
+        [GameFeature.Regroup] = MigrationPolicy.GameMembers,
     };
 
     private const BindingFlags AllMembers = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;

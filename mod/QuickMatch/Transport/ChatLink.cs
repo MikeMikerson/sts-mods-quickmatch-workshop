@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 
 namespace QuickMatch.Transport;
@@ -82,6 +83,9 @@ internal sealed class ChatLink
     private const int MaxEarlyMessages = 256;
     private const uint MaxNackSpan = 64;
     private const int MaxNackRanges = 16;
+    private const int MaxResendsPerSeq = MaxNacks;
+    private const long MinResendIntervalMs = NackIntervalMs / 2;
+    private const int MaxConsecutiveResends = 1;
     private const int MinPiece = 1024;
 
     private sealed class Outgoing
@@ -112,13 +116,22 @@ internal sealed class ChatLink
         public int Nacks;
         /// <summary>Followed from an earlier message than the Welcome that arrived: skip frames until that Welcome.</summary>
         public bool AwaitingWelcome;
-        public byte[]? Partial;
-        public int PartialFilled;
+        /// <summary>The pieces of a game message so far; it grows with what arrives, never to the size a peer claims.</summary>
+        public MemoryStream? Partial;
+        public int PartialTotal;
         public bool PartialReliable;
         public byte PartialChannel;
     }
 
-    private readonly record struct Sent(uint Seq, byte[] Bytes, ulong Target, long At);
+    private sealed class Sent(uint seq, byte[] bytes, ulong target, long at)
+    {
+        public readonly uint Seq = seq;
+        public readonly byte[] Bytes = bytes;
+        public readonly ulong Target = target;
+        public readonly long At = at;
+        public int Resends;
+        public long LastResentAt;
+    }
 
     private readonly ulong _local;
     private readonly uint _session;
@@ -139,6 +152,7 @@ internal sealed class ChatLink
     /// <summary>Sending allowance in milliseconds: each lobby message costs MinSendIntervalMs, time refills it.</summary>
     private long _creditMs = BurstMessages * MinSendIntervalMs;
     private long? _creditAt;
+    private int _consecutiveResends;
 
     public ChatLink(ulong local, uint session, IChatLinkEvents events, Action<string>? log = null)
     {
@@ -203,7 +217,7 @@ internal sealed class ChatLink
 
     public void Receive(ulong sender, byte[] message, long now)
     {
-        if (sender == _local || !ChatFraming.TryReadHeader(message, out uint session, out uint seq))
+        if (sender == _local || message.Length > MaxMessageBytes || !ChatFraming.TryReadHeader(message, out uint session, out uint seq))
         {
             return;
         }
@@ -225,7 +239,7 @@ internal sealed class ChatLink
         }
         // Requests to send again are answered at once, also from a message held behind a gap: each
         // side may be waiting for a lost message of the other.
-        TakeNacks(message);
+        TakeNacks(message, now);
         if (seq > peer.NextSeq)
         {
             if (peer.Early.Count >= MaxEarlyMessages)
@@ -287,23 +301,32 @@ internal sealed class ChatLink
         {
             return;
         }
-        while (_resend.Count > 0)
-        {
-            uint seq = _resend.Dequeue();
-            _resendQueued.Remove(seq);
-            if (_sentBySeq.TryGetValue(seq, out Sent again))
-            {
-                send(again.Bytes, again.Bytes.Length, again.Target);
-                _lastSentAt = now;
-                _creditMs -= IntervalMs;
-                return;
-            }
-        }
         bool heartbeatDue = KeepAlive && (!_sentAny || now - _lastSentAt >= HeartbeatMs);
-        if (_queue.Count == 0 && _nacks.Count == 0 && !heartbeatDue)
+        bool sendDue = _queue.Count > 0 || _nacks.Count > 0 || heartbeatDue;
+        if (!sendDue || _consecutiveResends < MaxConsecutiveResends)
+        {
+            while (_resend.Count > 0)
+            {
+                uint seq = _resend.Dequeue();
+                _resendQueued.Remove(seq);
+                if (_sentBySeq.TryGetValue(seq, out Sent? again))
+                {
+                    again.Resends++;
+                    again.LastResentAt = now;
+                    send(again.Bytes, again.Bytes.Length, again.Target);
+                    _lastSentAt = now;
+                    _creditMs -= IntervalMs;
+                    _consecutiveResends++;
+                    return;
+                }
+            }
+            _consecutiveResends = 0;
+        }
+        if (!sendDue)
         {
             return;
         }
+        _consecutiveResends = 0;
         SendNext(now, send, heartbeatDue);
     }
 
@@ -434,6 +457,7 @@ internal sealed class ChatLink
     private void ReceiveUnfollowed(ulong sender, byte[] message, uint session, uint seq, long now)
     {
         int position = ChatFraming.HeaderSize;
+        bool sawHello = false;
         while (ChatFraming.TryReadFrame(message, ref position, out Frame frame))
         {
             if (frame.Target != _local)
@@ -442,9 +466,18 @@ internal sealed class ChatLink
             }
             switch (frame.Kind)
             {
-                case FrameKind.Hello when _events.OnHello(sender, frame.Value):
-                    TakeFrames(Follow(sender, session, seq + 1, now), message, position);
-                    return;
+                case FrameKind.Hello:
+                    if (sawHello)
+                    {
+                        break;
+                    }
+                    sawHello = true;
+                    if (_events.OnHello(sender, frame.Value))
+                    {
+                        TakeFrames(Follow(sender, session, seq + 1, now), message, position, sawHello: true);
+                        return;
+                    }
+                    break;
                 case FrameKind.Welcome when _events.OnWelcome(sender):
                     if (frame.StartSeq == 0 || frame.StartSeq >= seq)
                     {
@@ -475,7 +508,7 @@ internal sealed class ChatLink
         TakeFrames(peer, message, position);
     }
 
-    private void TakeFrames(Peer peer, byte[] message, int position)
+    private void TakeFrames(Peer peer, byte[] message, int position, bool sawHello = false)
     {
         while (IsCurrent(peer) && ChatFraming.TryReadFrame(message, ref position, out Frame frame))
         {
@@ -492,7 +525,11 @@ internal sealed class ChatLink
             switch (frame.Kind)
             {
                 case FrameKind.Hello:
-                    _events.OnHello(peer.Id, frame.Value);
+                    if (!sawHello)
+                    {
+                        sawHello = true;
+                        _events.OnHello(peer.Id, frame.Value);
+                    }
                     break;
                 case FrameKind.Reject:
                     _events.OnReject(peer.Id, frame.Value);
@@ -525,7 +562,7 @@ internal sealed class ChatLink
         {
             if (peer.Partial != null)
             {
-                _log?.Invoke($"peer {peer.Id}: a game message of {peer.Partial.Length} bytes was cut off");
+                _log?.Invoke($"peer {peer.Id}: a game message of {peer.PartialTotal} bytes was cut off");
                 peer.Partial = null;
             }
             if (frame.PayloadLength == frame.Total)
@@ -538,22 +575,21 @@ internal sealed class ChatLink
                 _log?.Invoke($"peer {peer.Id}: game message of {frame.Total} bytes refused");
                 return;
             }
-            peer.Partial = new byte[frame.Total];
-            peer.PartialFilled = 0;
+            peer.Partial = new MemoryStream();
+            peer.PartialTotal = frame.Total;
             peer.PartialReliable = frame.Reliable;
             peer.PartialChannel = frame.Channel;
         }
-        if (peer.Partial == null || frame.Total != peer.Partial.Length || frame.Offset != peer.PartialFilled)
+        if (peer.Partial == null || frame.Total != peer.PartialTotal || frame.Offset != peer.Partial.Length)
         {
             _log?.Invoke($"peer {peer.Id}: piece at {frame.Offset} of a {frame.Total} byte game message does not continue one");
             peer.Partial = null;
             return;
         }
-        Array.Copy(message, frame.PayloadStart, peer.Partial, peer.PartialFilled, frame.PayloadLength);
-        peer.PartialFilled += frame.PayloadLength;
-        if (peer.PartialFilled == peer.Partial.Length)
+        peer.Partial.Write(message, frame.PayloadStart, frame.PayloadLength);
+        if (peer.Partial.Length == peer.PartialTotal)
         {
-            byte[] whole = peer.Partial;
+            byte[] whole = peer.Partial.ToArray();
             peer.Partial = null;
             _events.OnData(peer.Id, whole, peer.PartialReliable, peer.PartialChannel);
         }
@@ -562,42 +598,56 @@ internal sealed class ChatLink
     /// <summary>Asks the peer for every gap before its last held-back message.</summary>
     private void AskAgain(Peer peer)
     {
-        uint from = peer.NextSeq;
+        ulong from = peer.NextSeq;
         var asked = new List<string>();
         foreach (uint held in peer.Early.Keys)
         {
             if (held > from)
             {
-                uint last = Math.Min(held - 1, from + MaxNackSpan - 1);
-                _nacks.Add((peer.Id, peer.Session, from, last));
+                uint last = (uint)Math.Min((ulong)held - 1, from + MaxNackSpan - 1);
+                _nacks.Add((peer.Id, peer.Session, (uint)from, last));
                 asked.Add(from == last ? $"{from}" : $"{from}-{last}");
                 if (asked.Count == MaxNackRanges)
                 {
                     break;
                 }
             }
-            from = held + 1;
+            from = (ulong)held + 1;
         }
         _log?.Invoke($"peer {peer.Id}: asking again for lobby messages {string.Join(", ", asked)}");
     }
 
-    private void TakeNacks(byte[] message)
+    private void TakeNacks(byte[] message, long now)
     {
         int position = ChatFraming.HeaderSize;
+        int ranges = 0;
         while (ChatFraming.TryReadFrame(message, ref position, out Frame frame))
         {
             if (frame.Kind == FrameKind.Nack && frame.Target == _local && frame.NackSession == _session)
             {
-                QueueResend(frame.NackFrom, frame.NackTo);
+                QueueResend(frame.NackFrom, frame.NackTo, now);
+                if (++ranges >= MaxNackRanges)
+                {
+                    return;
+                }
             }
         }
     }
 
-    private void QueueResend(uint first, uint last)
+    private void QueueResend(uint first, uint last, long now)
     {
-        for (uint seq = first; seq <= last && seq - first < MaxNackSpan; seq++)
+        if (last < first)
         {
-            if (_sentBySeq.ContainsKey(seq) && _resendQueued.Add(seq))
+            return;
+        }
+        ulong span = Math.Min((ulong)last - first + 1, MaxNackSpan);
+        for (ulong i = 0; i < span; i++)
+        {
+            uint seq = (uint)(first + i);
+            if (_sentBySeq.TryGetValue(seq, out Sent? sent)
+                && sent.Resends < MaxResendsPerSeq
+                && (sent.Resends == 0 || now - sent.LastResentAt >= MinResendIntervalMs)
+                && _resendQueued.Add(seq))
             {
                 _resend.Enqueue(seq);
             }

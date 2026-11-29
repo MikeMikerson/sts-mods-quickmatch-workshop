@@ -92,9 +92,8 @@ internal static class BlockStore
         try
         {
             string path = FilePath();
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             var settings = new BlockSettings { Blocked = _list.Players.ToList(), Removed = _list.CoolingDown(Now()).ToList() };
-            File.WriteAllText(path, JsonSerializer.Serialize(settings, BlockSettingsJson.Default.BlockSettings));
+            StoreFiles.Write(path, JsonSerializer.Serialize(settings, BlockSettingsJson.Default.BlockSettings));
         }
         catch (Exception e)
         {
@@ -111,8 +110,7 @@ internal static class BlockStore
         BlockSettings? settings = null;
         try
         {
-            string path = FilePath();
-            settings = File.Exists(path) ? JsonSerializer.Deserialize(File.ReadAllText(path), BlockSettingsJson.Default.BlockSettings) : null;
+            settings = StoreFiles.Read(FilePath(), BlockSettingsJson.Default.BlockSettings, "block list", MainFile.Logger.Warn);
         }
         catch (Exception e)
         {

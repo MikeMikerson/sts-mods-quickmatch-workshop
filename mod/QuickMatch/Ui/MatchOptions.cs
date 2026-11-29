@@ -108,6 +108,11 @@ internal sealed class MatchOptions
         PickerCounts.Refresh();
         Callable.From(() =>
         {
+            // A window closed in the same frame stays closed.
+            if (_open != this)
+            {
+                return;
+            }
             Close();
             Open();
             if (_open?._mode is { } choice)

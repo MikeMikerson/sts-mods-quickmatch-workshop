@@ -89,7 +89,7 @@ internal sealed class VoiceTab
                     GameLook.Note(_moreRows, Loc.Get("QUICKMATCH.VOICE.sensitivity_hint"));
                     break;
                 case VoiceRow.Strangers:
-                    if (GameLook.Tickbox("QuickMatchStrangers", VoiceStore.Mutes.StrangersStartMuted, on => Change(() => VoiceStore.Mutes.StrangersStartMuted = on)) is { } strangers)
+                    if (GameLook.Tickbox("QuickMatchStrangers", VoiceStore.Mutes.StrangersStartMuted, on => Change(() => VoiceChat.SetStrangersStartMuted(on))) is { } strangers)
                     {
                         GameLook.Row(_moreRows, Loc.Get("QUICKMATCH.VOICE.strangers"), "QuickMatchStrangersRow").AddChild(strangers);
                     }

@@ -68,24 +68,37 @@ internal sealed class VoiceMutes
     public IReadOnlyDictionary<ulong, float> Volumes => _volumes;
 
     // Does not raise Changed.
-    public void Load(IEnumerable<ulong> muted, IEnumerable<ulong> heard, IEnumerable<KeyValuePair<ulong, float>> volumes)
+    public void Load(IEnumerable<ulong>? muted, IEnumerable<ulong>? heard, IEnumerable<KeyValuePair<ulong, float>>? volumes)
     {
         _choices.Clear();
         _volumes.Clear();
-        foreach (ulong player in heard)
+        if (heard != null)
         {
-            _choices[player] = false;
-        }
-        foreach (ulong player in muted)
-        {
-            _choices[player] = true;
-        }
-        foreach ((ulong player, float volume) in volumes)
-        {
-            float clamped = Math.Clamp(volume, MinVolume, MaxVolume);
-            if (Math.Abs(clamped - 1f) >= 0.005f)
+            foreach (ulong player in heard)
             {
-                _volumes[player] = clamped;
+                _choices[player] = false;
+            }
+        }
+        if (muted != null)
+        {
+            foreach (ulong player in muted)
+            {
+                _choices[player] = true;
+            }
+        }
+        if (volumes != null)
+        {
+            foreach ((ulong player, float volume) in volumes)
+            {
+                if (float.IsNaN(volume))
+                {
+                    continue;
+                }
+                float clamped = Math.Clamp(volume, MinVolume, MaxVolume);
+                if (Math.Abs(clamped - 1f) >= 0.005f)
+                {
+                    _volumes[player] = clamped;
+                }
             }
         }
     }

@@ -1,10 +1,15 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using MegaCrit.Sts2.Core.Entities.Multiplayer;
 using MegaCrit.Sts2.Core.Multiplayer;
 using MegaCrit.Sts2.Core.Multiplayer.Connection;
 using MegaCrit.Sts2.Core.Multiplayer.Game;
+using MegaCrit.Sts2.Core.Multiplayer.Messages.Game;
+using MegaCrit.Sts2.Core.Multiplayer.Messages.Lobby;
+using MegaCrit.Sts2.Core.Multiplayer.Serialization;
+using MegaCrit.Sts2.Core.Multiplayer.Transport;
 using MegaCrit.Sts2.Core.Platform;
 using QuickMatch.Lobby;
 using QuickMatch.Matchmaking;
@@ -15,8 +20,31 @@ namespace QuickMatch.Transport;
 // not run, a ChatHost (lobby chat only). The game's entry point for such a host sets the platform to None, which would name players from a debug
 // list and record runs without Steam IDs; the game reads the platform only through INetGameService, so it is
 // answered here as Steam.
-internal sealed class QuickMatchHostService : NetHostGameService, INetGameService, IHandshakeHandler
+internal sealed class QuickMatchHostService : NetHostGameService, INetGameService, IHandshakeHandler, INetHandler
 {
+    // Sent only by a host. The game handles them without asking who sent them, so from a client they would end the
+    // run, drop players who are still here, enqueue or resume actions, or set the lobby's seed, modifiers and players.
+    private static readonly HashSet<Type> HostOnlyMessages =
+    [
+        typeof(PlayerLeftMessage),
+        typeof(PlayerJoinedMessage),
+        typeof(PlayerRejoinedMessage),
+        typeof(PlayerReconnectedMessage),
+        typeof(RunAbandonedMessage),
+        typeof(LobbyAscensionChangedMessage),
+        typeof(LobbySeedChangedMessage),
+        typeof(LobbyModifiersChangedMessage),
+        typeof(LobbyBeginRunMessage),
+        typeof(LobbyBeginLoadedRunMessage),
+        typeof(ActionEnqueuedMessage),
+        typeof(HookActionEnqueuedMessage),
+        typeof(ResumeActionAfterPlayerChoiceMessage),
+#if !GAME_0111
+        typeof(LobbyGameModeChangedMessage),
+#endif
+    ];
+
+    private readonly HashSet<ulong> _dropsLogged = [];
     private readonly string? _release;
     private readonly Func<ulong, bool>? _mayJoinAsGuest;
     private bool _guestAdmissionClosed;
@@ -68,6 +96,39 @@ internal sealed class QuickMatchHostService : NetHostGameService, INetGameServic
     private Task<NetErrorInfo?> StartMixedHost(int maxClients, bool runVoice) =>
         StartTestHost(new MixedHost(this, LobbyBackend.Current, runVoice), maxClients);
 #endif
+
+    // The game hands every handler the sender written inside the packet rather than the peer it came from, so a
+    // client's packet is taken only when it is written as that client's own and is not a host's message.
+    void INetHandler.OnPacketReceived(ulong senderId, byte[] packetBytes, NetTransferMode mode, int channel)
+    {
+        if (GetVersionInfoForPeer(senderId) != null && !IsOwnClientMessage(senderId, packetBytes))
+        {
+            NoteDrop(senderId, "unreadable, written as another player's, or one only a host sends");
+            return;
+        }
+        try
+        {
+            OnPacketReceived(senderId, packetBytes, mode, channel);
+        }
+        catch (Exception e)
+        {
+            NoteDrop(senderId, $"unreadable ({e.Message})");
+        }
+    }
+
+    private void NoteDrop(ulong peer, string reason)
+    {
+        if (_dropsLogged.Add(peer))
+        {
+            MainFile.Logger.Warn($"dropped a message from {peer}: {reason}; later drops from this player are not logged");
+        }
+    }
+
+    private static Type? ResolveMessageType(byte id) =>
+        MessageTypes.TryGetMessageType(id, out Type? type) ? type : null;
+
+    private static bool IsOwnClientMessage(ulong peer, byte[]? packet) =>
+        HostMessageFilter.IsOwnClientMessage(peer, packet, ResolveMessageType, HostOnlyMessages);
 
     void IHandshakeHandler.HandshakeSucceeded(ulong peerId, PeerVersionInfo versionInfo)
     {

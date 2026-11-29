@@ -39,6 +39,10 @@ internal sealed class QuickMatchMenu
         {
             return;
         }
+        if (_open != null && !GodotObject.IsInstanceValid(_open._window.Page))
+        {
+            _open.Close();
+        }
         if (_open == null)
         {
             _open = new QuickMatchMenu(tree, tab);
@@ -55,6 +59,7 @@ internal sealed class QuickMatchMenu
     {
         _tree = tree;
         _window = new GameWindow(tree, NodeName, Loc.Get("QUICKMATCH.MENU.title"), null, 1120, Close);
+        _window.Page.TreeExiting += Close;
         var tabs = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center, MouseFilter = Control.MouseFilterEnum.Ignore };
         tabs.AddThemeConstantOverride("separation", 24);
         _window.Page.AddChild(tabs);
@@ -90,28 +95,33 @@ internal sealed class QuickMatchMenu
 
     private void Show(MenuTab tab)
     {
+        if (!GodotObject.IsInstanceValid(_voicePage) || !GodotObject.IsInstanceValid(_blockedPage) || !GodotObject.IsInstanceValid(_recentPage))
+        {
+            Close();
+            return;
+        }
         _shown = tab;
         _voicePage.Visible = tab == MenuTab.Voice;
         _blockedPage.Visible = tab == MenuTab.Blocked;
         _recentPage.Visible = tab == MenuTab.Recent;
         // A tab's picture and outline are set up in its _Ready: before then it is selected once it is ready.
-        Select(_voiceTab, tab == MenuTab.Voice);
-        Select(_blockedTab, tab == MenuTab.Blocked);
-        Select(_recentTab, tab == MenuTab.Recent);
+        Select(_voiceTab, MenuTab.Voice);
+        Select(_blockedTab, MenuTab.Blocked);
+        Select(_recentTab, MenuTab.Recent);
     }
 
-    private static void Select(NSettingsTab? tab, bool selected)
+    private void Select(NSettingsTab? tab, MenuTab which)
     {
-        if (tab == null)
+        if (tab == null || !GodotObject.IsInstanceValid(tab))
         {
             return;
         }
         if (!tab.IsNodeReady())
         {
-            tab.Ready += () => Select(tab, selected);
+            tab.Ready += () => Select(tab, which);
             return;
         }
-        if (selected)
+        if (_shown == which)
         {
             tab.Select();
         }
@@ -123,6 +133,11 @@ internal sealed class QuickMatchMenu
 
     private void OnProcessFrame()
     {
+        if (!GodotObject.IsInstanceValid(_window.Page))
+        {
+            Close();
+            return;
+        }
         switch (_shown)
         {
             case MenuTab.Voice:
@@ -148,7 +163,10 @@ internal sealed class QuickMatchMenu
         _blocked.Closed();
         if (_tree != null)
         {
-            _tree.ProcessFrame -= OnProcessFrame;
+            if (GodotObject.IsInstanceValid(_tree))
+            {
+                _tree.ProcessFrame -= OnProcessFrame;
+            }
             _tree = null;
         }
         _window.Free();

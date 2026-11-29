@@ -7,7 +7,10 @@ namespace QuickMatch.Voice;
 // Steam records with the microphone and noise handling chosen in its voice settings.
 internal sealed class SteamVoiceDevice : IVoiceDevice
 {
-    private readonly byte[] _compressed = new byte[8 * 1024];
+    // Far above what Steam holds for one player, so it only stops a read that would never fit.
+    private const uint MaxCompressedBytes = 1024 * 1024;
+
+    private byte[] _compressed = new byte[8 * 1024];
     private bool _recording;
 
     private SteamVoiceDevice()
@@ -42,7 +45,15 @@ internal sealed class SteamVoiceDevice : IVoiceDevice
     {
         while (_recording && SteamUser.GetAvailableVoice(out uint available) == EVoiceResult.k_EVoiceResultOK && available > 0)
         {
-            if (SteamUser.GetVoice(true, _compressed, (uint)_compressed.Length, out uint written) != EVoiceResult.k_EVoiceResultOK || written == 0)
+            EVoiceResult result = SteamUser.GetVoice(true, _compressed, (uint)_compressed.Length, out uint written);
+            if (result == EVoiceResult.k_EVoiceResultBufferTooSmall && _compressed.Length < MaxCompressedBytes)
+            {
+                // Steam hands over all it holds in one read, or nothing when that does not fit. Growing at least
+                // twofold ends the loop even while more keeps arriving.
+                _compressed = new byte[Math.Min(MaxCompressedBytes, Math.Max(available, 2 * (uint)_compressed.Length))];
+                continue;
+            }
+            if (result != EVoiceResult.k_EVoiceResultOK || written == 0)
             {
                 return null;
             }

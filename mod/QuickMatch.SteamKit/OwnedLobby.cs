@@ -13,6 +13,8 @@ internal sealed class OwnedLobby
     private readonly Dictionary<string, string> _data = new();
     private ELobbyType _type;
     private ELobbyType? _typeBeforeClosing;
+    private bool _dirty;
+    private bool _sending;
 
     public OwnedLobby(ELobbyType type, int maxMembers)
     {
@@ -22,8 +24,52 @@ internal sealed class OwnedLobby
 
     public int MaxMembers { get; }
 
-    /// <summary>1 while a send of the current state is scheduled.</summary>
-    public int SendScheduled;
+    /// <summary>Marks state dirty and returns true when the caller should start the send loop.</summary>
+    public bool MarkDirty()
+    {
+        lock (_lock)
+        {
+            _dirty = true;
+            if (_sending)
+            {
+                return false;
+            }
+            _sending = true;
+            return true;
+        }
+    }
+
+    public (ELobbyType Type, Dictionary<string, string> Data) TakeSnapshot()
+    {
+        lock (_lock)
+        {
+            _dirty = false;
+            return (_type, new Dictionary<string, string>(_data));
+        }
+    }
+
+    /// <summary>Returns true to send another pass if changes arrived while the last send was in flight.</summary>
+    public bool ContinueSend()
+    {
+        lock (_lock)
+        {
+            if (_dirty)
+            {
+                return true;
+            }
+            _sending = false;
+            return false;
+        }
+    }
+
+    public void EndSend()
+    {
+        lock (_lock)
+        {
+            _dirty = false;
+            _sending = false;
+        }
+    }
 
     public void Set(string key, string value)
     {

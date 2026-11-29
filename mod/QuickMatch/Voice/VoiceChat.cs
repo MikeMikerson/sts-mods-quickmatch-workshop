@@ -107,6 +107,12 @@ internal static class VoiceChat
         _session?.MuteEveryone();
     }
 
+    public static void SetStrangersStartMuted(bool on)
+    {
+        VoiceStore.Mutes.StrangersStartMuted = on;
+        _session?.DropMutedAudio();
+    }
+
 #if !IPHONE
     // Called every frame by the match's host (MixedHost) and its clients (the game's Steam client).
     public static void TickSteam(ulong lobby)

@@ -69,18 +69,28 @@ internal sealed class MixedHost : AbstractTestNetHost, INetHostHandler, IChatHos
     public override async Task<NetErrorInfo?> StartHost(int maxClients)
     {
         MainFile.Logger.Info($"starting host for {maxClients} over Steam sockets and lobby chat, our id {NetId}");
-        NetErrorInfo? error = await _sockets.StartHost(maxClients);
-        if (error.HasValue)
+        try
         {
-            return error;
+            NetErrorInfo? error = await _sockets.StartHost(maxClients);
+            if (error.HasValue)
+            {
+                _chat.Route?.Dispose();
+                return error;
+            }
+            if (_sockets.LobbyId is not { } lobby)
+            {
+                _chat.Route?.Dispose();
+                return new NetErrorInfo(NetError.FailedToHost, selfInitiated: true);
+            }
+            LobbyId = lobby.m_SteamID;
+            _chat.Start(lobby.m_SteamID);
+            return null;
         }
-        if (_sockets.LobbyId is not { } lobby)
+        catch
         {
-            return new NetErrorInfo(NetError.FailedToHost, selfInitiated: true);
+            _chat.Route?.Dispose();
+            throw;
         }
-        LobbyId = lobby.m_SteamID;
-        _chat.Start(lobby.m_SteamID);
-        return null;
     }
 
     public override void Update()
@@ -166,12 +176,22 @@ internal sealed class MixedHost : AbstractTestNetHost, INetHostHandler, IChatHos
 
     void INetHostHandler.OnPeerConnected(ulong peerId)
     {
+        if (_routes.IsChatPeer(peerId))
+        {
+            MainFile.Logger.Warn($"sockets host: rejected {peerId}, already connected over lobby chat");
+            _sockets.DisconnectClient(peerId, NetError.InvalidJoin, now: true);
+            return;
+        }
         MainFile.Logger.Info($"sockets host: client {peerId} connected");
         _handler.OnPeerConnected(peerId);
     }
 
     void INetHostHandler.OnPeerDisconnected(ulong peerId, NetErrorInfo info)
     {
+        if (_routes.IsChatPeer(peerId))
+        {
+            return;
+        }
         _moddedSockets.Remove(peerId);
         _voiceControl?.RemovePeer(peerId);
         MainFile.Logger.Info($"sockets host: client {peerId} disconnected ({info.GetReason()})");
@@ -194,6 +214,10 @@ internal sealed class MixedHost : AbstractTestNetHost, INetHostHandler, IChatHos
 
     void INetHandler.OnPacketReceived(ulong senderId, byte[] packetBytes, NetTransferMode mode, int channel)
     {
+        if (_routes.IsChatPeer(senderId))
+        {
+            return;
+        }
         _handler.OnPacketReceived(senderId, packetBytes, mode, channel);
     }
 
@@ -201,7 +225,8 @@ internal sealed class MixedHost : AbstractTestNetHost, INetHostHandler, IChatHos
 
     void IChatHostEvents.PeerConnected(ulong peer)
     {
-        if (_voiceControl == null && _runVoice && Features.IsOn(GameFeature.Voice) && LobbyId is { } lobby)
+        // Without a relay route there is nothing to move voice to, so the players on Steam sockets keep Steam voice.
+        if (_voiceControl == null && _runVoice && _chat.Route != null && Features.IsOn(GameFeature.Voice) && LobbyId is { } lobby)
         {
             _voiceControl = new SocketVoiceControl(lobby, 0, _moddedSockets.Contains, _chat.Route);
             foreach (ulong id in _moddedSockets)

@@ -17,6 +17,8 @@ internal sealed class SteamworksLobbyBackend : ILobbyBackend
     private const int ChatBufferSize = 256 * 1024;
 
     private readonly byte[] _buffer = new byte[ChatBufferSize];
+    // Steam keeps one lobby list request: a new one cancels the one in flight, and results are read from the last.
+    private readonly SemaphoreSlim _search = new(1, 1);
     private Callback<LobbyChatMsg_t>? _chatCallback;
     private Callback<LobbyChatUpdate_t>? _updateCallback;
     private Action<LobbyEvent>? _changed;
@@ -97,40 +99,48 @@ internal sealed class SteamworksLobbyBackend : ILobbyBackend
 
     public async Task<IReadOnlyList<LobbyListing>?> SearchAsync(LobbyQuery query, CancellationToken ct)
     {
-        // Steam clears the filters after every request, so they are added each time.
-        foreach ((string key, string value) in query.Equal)
-        {
-            SteamMatchmaking.AddRequestLobbyListStringFilter(key, value, ELobbyComparison.k_ELobbyComparisonEqual);
-        }
-        SteamMatchmaking.AddRequestLobbyListFilterSlotsAvailable(query.MinFreeSlots);
-        SteamMatchmaking.AddRequestLobbyListDistanceFilter(query.Nearby
-            ? ELobbyDistanceFilter.k_ELobbyDistanceFilterDefault
-            : ELobbyDistanceFilter.k_ELobbyDistanceFilterWorldwide);
-        SteamMatchmaking.AddRequestLobbyListResultCountFilter(query.MaxResults);
-
-        using var call = new SteamCallResult<LobbyMatchList_t>(SteamMatchmaking.RequestLobbyList(), ct);
-        LobbyMatchList_t list;
+        await _search.WaitAsync(ct);
         try
         {
-            list = await call.Task;
-        }
-        catch (IOException e)
-        {
-            MainFile.Logger.Warn($"lobby search failed: {e.Message}");
-            return null;
-        }
-        var found = new List<LobbyListing>();
-        for (int i = 0; i < (int)list.m_nLobbiesMatching; i++)
-        {
-            CSteamID lobby = SteamMatchmaking.GetLobbyByIndex(i);
-            var data = new Dictionary<string, string>();
-            foreach (string key in query.ReadKeys)
+            // Steam clears the filters after every request, so they are added each time.
+            foreach ((string key, string value) in query.Equal)
             {
-                data[key] = SteamMatchmaking.GetLobbyData(lobby, key);
+                SteamMatchmaking.AddRequestLobbyListStringFilter(key, value, ELobbyComparison.k_ELobbyComparisonEqual);
             }
-            found.Add(new LobbyListing(lobby.m_SteamID, SteamMatchmaking.GetNumLobbyMembers(lobby), data));
+            SteamMatchmaking.AddRequestLobbyListFilterSlotsAvailable(query.MinFreeSlots);
+            SteamMatchmaking.AddRequestLobbyListDistanceFilter(query.Nearby
+                ? ELobbyDistanceFilter.k_ELobbyDistanceFilterDefault
+                : ELobbyDistanceFilter.k_ELobbyDistanceFilterWorldwide);
+            SteamMatchmaking.AddRequestLobbyListResultCountFilter(query.MaxResults);
+
+            using var call = new SteamCallResult<LobbyMatchList_t>(SteamMatchmaking.RequestLobbyList(), ct);
+            LobbyMatchList_t list;
+            try
+            {
+                list = await call.Task;
+            }
+            catch (IOException e)
+            {
+                MainFile.Logger.Warn($"lobby search failed: {e.Message}");
+                return null;
+            }
+            var found = new List<LobbyListing>();
+            for (int i = 0; i < (int)list.m_nLobbiesMatching; i++)
+            {
+                CSteamID lobby = SteamMatchmaking.GetLobbyByIndex(i);
+                var data = new Dictionary<string, string>();
+                foreach (string key in query.ReadKeys)
+                {
+                    data[key] = SteamMatchmaking.GetLobbyData(lobby, key);
+                }
+                found.Add(new LobbyListing(lobby.m_SteamID, SteamMatchmaking.GetNumLobbyMembers(lobby), data));
+            }
+            return found;
         }
-        return found;
+        finally
+        {
+            _search.Release();
+        }
     }
 
     public void SetData(ulong lobby, string key, string value) => SteamMatchmaking.SetLobbyData(new CSteamID(lobby), key, value);

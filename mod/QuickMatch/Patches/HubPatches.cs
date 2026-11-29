@@ -29,9 +29,15 @@ public static class HubPatches
     }
 
 #if !GAME_0111
-    // Hidden on the hub; patched so a press that reaches it there still never hosts.
+    // The Blitz and Dread cards are hidden on the hub; patched so a press that reaches one there still never hosts.
     [HarmonyPatch(typeof(NMultiplayerHostSubmenu), "OnBlitzPressed")]
     public static class BlitzPressed
+    {
+        public static bool Prefix(NMultiplayerHostSubmenu __instance) => !QuickMatchHub.Is(__instance);
+    }
+
+    [HarmonyPatch(typeof(NMultiplayerHostSubmenu), "OnDreadPressed")]
+    public static class DreadPressed
     {
         public static bool Prefix(NMultiplayerHostSubmenu __instance) => !QuickMatchHub.Is(__instance);
     }

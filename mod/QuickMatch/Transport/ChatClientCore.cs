@@ -101,6 +101,7 @@ internal sealed class ChatClientCore : IChatLinkEvents
         catch
         {
             _backend.Changed -= OnLobbyEvent;
+            _route?.Dispose();
             _state = State.Closed;
             throw;
         }
@@ -108,6 +109,7 @@ internal sealed class ChatClientCore : IChatLinkEvents
         {
             _log?.Invoke($"could not enter lobby {lobby}: {joined}");
             _backend.Changed -= OnLobbyEvent;
+            _route?.Dispose();
             _state = State.Closed;
             return ChatReasons.ForJoin(joined);
         }
@@ -157,6 +159,14 @@ internal sealed class ChatClientCore : IChatLinkEvents
             {
                 _link.QueueBye(Host, ChatReasons.CancelledJoin, _clock());
                 Close(flush: true);
+            }
+            throw;
+        }
+        catch
+        {
+            if (_state != State.Closed)
+            {
+                Close(flush: false);
             }
             throw;
         }

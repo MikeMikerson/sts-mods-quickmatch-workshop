@@ -117,24 +117,42 @@ public static class VoicePatches
                 return;
             }
             // Without the signals: the menu connected Settings to its own handler, and the copy connects its own in _Ready.
-            var voice = (NPauseMenuButton)settings.Duplicate((int)(Node.DuplicateFlags.Groups | Node.DuplicateFlags.Scripts | Node.DuplicateFlags.UseInstantiation));
+            if (settings.Duplicate((int)(Node.DuplicateFlags.Groups | Node.DuplicateFlags.Scripts | Node.DuplicateFlags.UseInstantiation)) is not NPauseMenuButton voice)
+            {
+                MainFile.Logger.Warn("could not duplicate pause menu Settings button");
+                return;
+            }
             voice.Name = NodeName;
             // The highlight is a shader parameter on the button image's material: the copy needs its own,
             // or hovering the copy would light up Settings too. Before _Ready, which picks the material up.
-            if (voice.GetNodeOrNull<CanvasItem>("ButtonImage") is { Material: { } material } image)
+            if (voice.GetNodeOrNull<CanvasItem>("ButtonImage") is { Material: { } material } image
+                && material.Duplicate() is Material copy)
             {
-                image.Material = (Material)material.Duplicate();
+                image.Material = copy;
             }
             container.AddChild(voice);
             container.MoveChild(voice, settings.GetIndex() + 1);
             voice.GetNodeOrNull<MegaLabel>("Label")?.SetTextAutoSize(Loc.Get("QUICKMATCH.title"));
             voice.Connect(NClickableControl.SignalName.Released, Callable.From<NButton>(_ => QuickMatchMenu.Open(LookLayout.PauseTab(VoiceChat.InMatch))));
             voice.Visible = LookLayout.PauseButtonShown(VoiceChat.InMatch, Regroup.InQuickMatchRun);
-            __instance.VisibilityChanged += () =>
+            void OnVisibilityChanged()
             {
-                if (GodotObject.IsInstanceValid(voice))
+                if (!GodotObject.IsInstanceValid(voice))
                 {
-                    voice.Visible = LookLayout.PauseButtonShown(VoiceChat.InMatch, Regroup.InQuickMatchRun);
+                    if (GodotObject.IsInstanceValid(__instance))
+                    {
+                        __instance.VisibilityChanged -= OnVisibilityChanged;
+                    }
+                    return;
+                }
+                voice.Visible = LookLayout.PauseButtonShown(VoiceChat.InMatch, Regroup.InQuickMatchRun);
+            }
+            __instance.VisibilityChanged += OnVisibilityChanged;
+            voice.TreeExiting += () =>
+            {
+                if (GodotObject.IsInstanceValid(__instance))
+                {
+                    __instance.VisibilityChanged -= OnVisibilityChanged;
                 }
             };
         }

@@ -21,11 +21,12 @@ public enum RunKickAction
 // Regroup and the resume search in Matchmaker.
 public static class RunKickPolicy
 {
-    // How long a host waits after a vote passes before sending the client away (an honest one has left).
-    public const double SendAwayAfterSeconds = 3;
+    // How long a host waits after a vote passes before sending the client away: an honest one has left by then, even one
+    // that waited KickVote.SupportWaitSeconds for the Yes votes behind the result.
+    public const double SendAwayAfterSeconds = 6;
 
     // How long a voter waits for the host to send a client away before leaving the run itself.
-    public const double HostRemovesSeconds = 8;
+    public const double HostRemovesSeconds = 11;
 
     // How long a host voted out stays before leaving the run. It leaves first, and the voters carry on from its leaving
     // as from a lost host, the host banned.

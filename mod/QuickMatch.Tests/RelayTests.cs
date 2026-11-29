@@ -692,8 +692,13 @@ public class RelayTests
     public void AClientsGoodbyeArrivesOverTheRelay()
     {
         Match m = Match.Hosting();
+        var eve = new Eavesdropper(m, StrangerId);
         var (client, events) = m.Join(ClientId);
         UntilFast(m, client);
+        (string region, byte[] roomKey) = eve.Offer();
+        var watcher = new RawMember(m, region, roomKey, StrangerId);
+        m.Until(() => watcher.Session.IsJoined);
+        Assert.Contains(HostId, watcher.Session.Members);
         m.Steam.Advance(500);
 
         client.Disconnect(ChatReasons.Quit);
@@ -702,8 +707,7 @@ public class RelayTests
         Assert.InRange(took, 1, 150);
         Assert.Equal([(ClientId, ChatReasons.Quit, false)], m.HostEvents.Disconnected);
         // The host's last client is gone, so it leaves the relay room.
-        m.Steam.Advance(2000);
-        Assert.Contains("relay: ", string.Join("\n", m.Log.Where(l => l.StartsWith("host: "))));
+        m.Until(() => !watcher.Session.Members.Contains(HostId));
     }
 
     /// <summary>
@@ -871,6 +875,61 @@ public class RelayTests
         Assert.DoesNotContain(StrangerId, alice.Route.VoiceMembers);
         Assert.Equal(1, m.LogCount("host: relay: dropped a voice packet from"));
         Assert.Equal(1, m.LogCount($"client {ClientId}: relay: dropped a voice packet from"));
+    }
+
+    [Fact]
+    public async Task EarlyConnectAndHostStopFailuresDisposeRelayRoute()
+    {
+        var steam = new FakeSteam();
+        var relay = new FakeRelay(steam);
+        var clientEvents = new ClientProbe();
+
+        // Join returns non-Ok (unknown lobby).
+        var refused = new ChatClientCore(steam.Member(ClientId), clientEvents, () => steam.Now, 1, null, relay.Transport());
+        ushort? reason = await refused.ConnectAsync(999_999, _ => Task.CompletedTask, CancellationToken.None);
+        Assert.NotNull(reason);
+        Assert.True(refused.Route!.IsStopped);
+
+        // Non-cancellation exception during connect loop.
+        var hostEvents = new HostProbe();
+        FakeBackend hostBackend = steam.Member(HostId);
+        var host = new ChatHostCore(hostBackend, hostEvents, () => steam.Now, 2, null, relay.Transport());
+        ulong lobby = (await hostBackend.CreateAsync(LobbyKind.Public, 4, CancellationToken.None))!.Value;
+        host.Start(lobby);
+        var throwing = new ChatClientCore(steam.Member(ClientId), clientEvents, () => steam.Now, 3, null, relay.Transport());
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            throwing.ConnectAsync(lobby, _ => throw new InvalidOperationException("frame error"), CancellationToken.None));
+        Assert.True(throwing.Route!.IsStopped);
+        host.Stop(ChatReasons.Quit);
+
+        // Host stopped before Start still disposes its RelayRoute.
+        var unstartedHost = new ChatHostCore(hostBackend, hostEvents, () => steam.Now, 4, null, relay.Transport());
+        unstartedHost.Stop(ChatReasons.Quit);
+        Assert.True(unstartedHost.Route!.IsStopped);
+    }
+
+    [Fact]
+    public async Task WebSocketRelayRefusedRegionDisposesCleanlyAndToleratesPostFailCalls()
+    {
+        var closed = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var listener = new CallbackRelayListener(closed.SetResult);
+        var transport = new QuickMatch.Platforms.Relay.WebSocketRelayTransport(new Uri("wss://example.invalid"));
+
+        IRelaySocket socket = transport.Open("BAD REGION", listener);
+        string reason = await closed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Contains("refused region", reason);
+
+        // Sending and disposing after early failure must not throw ObjectDisposedException.
+        socket.Send([1, 2, 3]);
+        socket.Dispose();
+        socket.Dispose();
+    }
+
+    private sealed class CallbackRelayListener(Action<string> onClosed) : IRelayListener
+    {
+        public void Opened() { }
+        public void Received(byte[] message) { }
+        public void Closed(string reason) => onClosed(reason);
     }
 
     /// <summary>A lobby message as a link builds it: header, then one data frame.</summary>

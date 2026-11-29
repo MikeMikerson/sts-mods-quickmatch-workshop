@@ -125,7 +125,9 @@ public class RunKickTests
     [Fact]
     public void TheTimesKeepTheirOrder()
     {
-        // An honest client leaves before the host sends it away, and a voter waits longer than that before leaving.
+        // An honest client, which may wait for the Yes votes behind the result, leaves before the host sends it away, and
+        // a voter waits longer than that before leaving.
+        Assert.True(KickVote.SupportWaitSeconds < RunKickPolicy.SendAwayAfterSeconds);
         Assert.True(RunKickPolicy.SendAwayAfterSeconds < RunKickPolicy.HostRemovesSeconds);
         Assert.True(RunKickPolicy.HostLeavesAfterSeconds > 0);
     }

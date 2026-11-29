@@ -1,20 +1,26 @@
+using System;
 using System.Collections.Generic;
+using System.Reflection;
 using System.Threading.Tasks;
 using Godot;
 using MegaCrit.Sts2.Core.Entities.Multiplayer;
+using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.GameActions;
 using MegaCrit.Sts2.Core.Multiplayer;
 using MegaCrit.Sts2.Core.Multiplayer.Connection;
 using MegaCrit.Sts2.Core.Multiplayer.Game;
 using MegaCrit.Sts2.Core.Multiplayer.Messages.Lobby;
+using MegaCrit.Sts2.Core.Nodes.CommonUi;
 using MegaCrit.Sts2.Core.Nodes.Screens.MainMenu;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.Saves;
 
 namespace QuickMatch;
 
-// The game's members that differ between the versions QuickMatch is built for (Directory.Build.props): the stable
-// branch's 0.111 (GAME_0111) and the beta's 0.113. The stable branch has no Blitz or Dread, marks a custom run by its
-// game mode, and has one ascension unlock for every mode.
+// The game's members that differ between the versions QuickMatch is built for (Directory.Build.props): stable
+// 0.111 (GAME_0111) and the 0.114 beta. The stable branch has no Blitz or Dread, marks a custom run by its game
+// mode, and has one ascension unlock for every mode. On 0.114, hotkey bindings take an owner node and treasure
+// relic picks carry a round index.
 internal static class GameVersions
 {
 #if GAME_0111
@@ -46,6 +52,16 @@ internal static class GameVersions
 
     public static Task<JoinResult> Begin(JoinFlow flow, IClientConnectionInitializer connection) =>
         flow.Begin(connection, (SceneTree)Engine.GetMainLoop());
+
+    public static void PushHotkeyReleased(NHotkeyManager hotkeys, string hotkey, Node owner, Action action) =>
+        hotkeys.PushHotkeyReleasedBinding(hotkey, action);
+
+    public static void RemoveHotkeyReleased(NHotkeyManager hotkeys, string hotkey, Node owner, Action action) =>
+        hotkeys.RemoveHotkeyReleasedBinding(hotkey, action);
+
+    public static int RelicRound(TreasureRoomRelicSynchronizer treasure) => 0;
+
+    public static PickRelicAction NewPickRelicAction(Player player, int? index, int round) => new(player, index);
 #else
     // The menu card's picture, an NSubmenuPortrait.
     public const string CardPicture = "SubmenuPortrait";
@@ -74,5 +90,17 @@ internal static class GameVersions
 
     public static Task<JoinResult> Begin(JoinFlow flow, IClientConnectionInitializer connection) =>
         flow.Begin((SceneTree)Engine.GetMainLoop());
+
+    public static void PushHotkeyReleased(NHotkeyManager hotkeys, string hotkey, Node owner, Action action) =>
+        hotkeys.PushHotkeyReleasedBinding(hotkey, owner, action);
+
+    public static void RemoveHotkeyReleased(NHotkeyManager hotkeys, string hotkey, Node owner, Action action) =>
+        hotkeys.RemoveHotkeyReleasedBinding(hotkey, owner, action);
+
+    public static int RelicRound(TreasureRoomRelicSynchronizer treasure) =>
+        (int)(typeof(TreasureRoomRelicSynchronizer).GetField("_currentRound", BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new MissingFieldException(nameof(TreasureRoomRelicSynchronizer), "_currentRound")).GetValue(treasure)!;
+
+    public static PickRelicAction NewPickRelicAction(Player player, int? index, int round) => new(player, index, round);
 #endif
 }

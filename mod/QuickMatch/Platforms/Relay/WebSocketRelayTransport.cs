@@ -61,6 +61,8 @@ internal sealed class WebSocketRelayTransport(Uri relay) : IRelayTransport
     {
         private readonly ClientWebSocket _socket = new();
         private readonly CancellationTokenSource _stop = new();
+        private readonly object _stopLock = new();
+        private bool _stopDisposed;
         private readonly Channel<byte[]> _outbox = Channel.CreateBounded<byte[]>(
             new BoundedChannelOptions(MaxQueuedMessages) { SingleReader = true, FullMode = BoundedChannelFullMode.Wait });
         /// <summary>1 once the listener has heard Closed or the owner disposed the socket: nothing more is reported.</summary>
@@ -72,7 +74,13 @@ internal sealed class WebSocketRelayTransport(Uri relay) : IRelayTransport
             _ = Task.Run(() => RunAsync(address));
         }
 
-        public void Fail(string reason) => _ = Task.Run(() => End(reason));
+        public void Fail(string reason)
+        {
+            _outbox.Writer.TryComplete();
+            _socket.Dispose();
+            DisposeStop();
+            _ = Task.Run(() => End(reason));
+        }
 
         public void Send(byte[] message)
         {
@@ -80,7 +88,7 @@ internal sealed class WebSocketRelayTransport(Uri relay) : IRelayTransport
             if (Volatile.Read(ref _ended) == 0 && !_outbox.Writer.TryWrite(message) && _outbox.Reader.Count >= MaxQueuedMessages)
             {
                 _outbox.Writer.TryComplete();
-                _stop.Cancel();
+                CancelStop();
                 End($"more than {MaxQueuedMessages} messages waiting to be sent to the relay");
             }
         }
@@ -91,23 +99,24 @@ internal sealed class WebSocketRelayTransport(Uri relay) : IRelayTransport
             {
                 // What is queued (a goodbye) still goes; the send loop then closes the socket.
                 _outbox.Writer.TryComplete();
-                _stop.CancelAfter(CloseTimeoutMs);
+                CancelStop(CloseTimeoutMs);
             }
         }
 
         private async Task RunAsync(Uri address)
         {
+            CancellationToken stopToken = _stop.Token;
             string reason;
             try
             {
-                using (var connect = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token))
+                using (var connect = CancellationTokenSource.CreateLinkedTokenSource(stopToken))
                 {
                     connect.CancelAfter(ConnectTimeoutMs);
                     try
                     {
                         await _socket.ConnectAsync(address, connect.Token).ConfigureAwait(false);
                     }
-                    catch (OperationCanceledException) when (!_stop.IsCancellationRequested)
+                    catch (OperationCanceledException) when (!stopToken.IsCancellationRequested)
                     {
                         throw new TimeoutException($"no connection after {ConnectTimeoutMs} ms");
                     }
@@ -116,10 +125,10 @@ internal sealed class WebSocketRelayTransport(Uri relay) : IRelayTransport
                 {
                     listener.Opened();
                 }
-                Task sending = SendLoopAsync();
-                reason = await ReceiveLoopAsync().ConfigureAwait(false);
+                Task sending = SendLoopAsync(stopToken);
+                reason = await ReceiveLoopAsync(stopToken).ConfigureAwait(false);
                 _outbox.Writer.TryComplete();
-                _stop.Cancel();
+                CancelStop();
                 await sending.ConfigureAwait(false);
             }
             catch (Exception e)
@@ -133,13 +142,14 @@ internal sealed class WebSocketRelayTransport(Uri relay) : IRelayTransport
             }
             finally
             {
-                _stop.Cancel();
+                CancelStop();
                 _socket.Dispose();
+                DisposeStop();
             }
             End(reason);
         }
 
-        private async Task<string> ReceiveLoopAsync()
+        private async Task<string> ReceiveLoopAsync(CancellationToken stopToken)
         {
             var buffer = new byte[MaxIncomingBytes];
             while (true)
@@ -152,7 +162,7 @@ internal sealed class WebSocketRelayTransport(Uri relay) : IRelayTransport
                     {
                         return "message from the relay too large";
                     }
-                    result = await _socket.ReceiveAsync(buffer.AsMemory(filled), _stop.Token).ConfigureAwait(false);
+                    result = await _socket.ReceiveAsync(buffer.AsMemory(filled), stopToken).ConfigureAwait(false);
                     if (result.MessageType == WebSocketMessageType.Close)
                     {
                         return $"relay closed the connection ({(int?)_socket.CloseStatus} {_socket.CloseStatusDescription})";
@@ -168,24 +178,56 @@ internal sealed class WebSocketRelayTransport(Uri relay) : IRelayTransport
             }
         }
 
-        private async Task SendLoopAsync()
+        private async Task SendLoopAsync(CancellationToken stopToken)
         {
             try
             {
-                await foreach (byte[] message in _outbox.Reader.ReadAllAsync(_stop.Token).ConfigureAwait(false))
+                await foreach (byte[] message in _outbox.Reader.ReadAllAsync(stopToken).ConfigureAwait(false))
                 {
-                    await _socket.SendAsync(message, WebSocketMessageType.Binary, endOfMessage: true, _stop.Token).ConfigureAwait(false);
+                    await _socket.SendAsync(message, WebSocketMessageType.Binary, endOfMessage: true, stopToken).ConfigureAwait(false);
                 }
                 // The owner let go and everything queued has left: close politely, then stop receiving.
-                await _socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "done", _stop.Token).ConfigureAwait(false);
+                await _socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "done", stopToken).ConfigureAwait(false);
             }
-            catch (Exception) when (_stop.IsCancellationRequested || _socket.State != WebSocketState.Open)
+            catch (Exception) when (stopToken.IsCancellationRequested || _socket.State != WebSocketState.Open)
             {
                 // The connection is ending anyway; the receive loop reports why.
             }
             finally
             {
-                _stop.Cancel();
+                CancelStop();
+            }
+        }
+
+        private void CancelStop(int afterMs = 0)
+        {
+            lock (_stopLock)
+            {
+                if (_stopDisposed)
+                {
+                    return;
+                }
+                if (afterMs > 0)
+                {
+                    _stop.CancelAfter(afterMs);
+                }
+                else
+                {
+                    _stop.Cancel();
+                }
+            }
+        }
+
+        private void DisposeStop()
+        {
+            lock (_stopLock)
+            {
+                if (_stopDisposed)
+                {
+                    return;
+                }
+                _stopDisposed = true;
+                _stop.Dispose();
             }
         }
 

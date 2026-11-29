@@ -413,7 +413,6 @@ internal static partial class Matchmaker
         _flow = null;
         _pendingCharacter = null;
         _pendingReady = false;
-        _deadline = 0;
         EndSession();
         SetState(MatchState.Idle, reason);
         QuickMatchHub.ShowStatus(null);

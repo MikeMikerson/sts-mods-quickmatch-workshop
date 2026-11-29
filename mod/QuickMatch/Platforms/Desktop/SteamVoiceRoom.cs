@@ -23,6 +23,7 @@ internal sealed class SteamVoiceRoom : IVoiceLink, IDisposable
     public const int Channel = 0x514D;
 
     private const int ReceiveBatch = 32;
+    private const int MaxReceiveBatches = 4;
 
     private static readonly int SendFlags =
         Constants.k_nSteamNetworkingSend_UnreliableNoNagle | Constants.k_nSteamNetworkingSend_AutoRestartBrokenSession;
@@ -91,7 +92,8 @@ internal sealed class SteamVoiceRoom : IVoiceLink, IDisposable
         {
             return;
         }
-        while (true)
+        // Bounded per frame so a flood on this channel cannot stall the main thread.
+        for (int batch = 0; batch < MaxReceiveBatches; batch++)
         {
             int count = SteamNetworkingMessages.ReceiveMessagesOnChannel(Channel, _received, _received.Length);
             if (count <= 0)

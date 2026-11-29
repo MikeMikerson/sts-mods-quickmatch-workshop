@@ -79,7 +79,7 @@ public class LobbyTests
     }
 
     [Fact]
-    public void JoinAnswersMapLikeTheIPhoneBackend()
+    public void SteamsJoinAnswersMapToJoinResults()
     {
         Assert.Equal(LobbyJoinResult.Ok, AndroidLobbyBackend.Map((int)EChatRoomEnterResponse.Success));
         Assert.Equal(LobbyJoinResult.DoesNotExist, AndroidLobbyBackend.Map((int)EChatRoomEnterResponse.DoesntExist));
@@ -163,6 +163,221 @@ public class LobbyTests
         Assert.Equal("", service.GetData(Lobby, "qm_size"));
     }
 
+    [Fact]
+    public async Task OverlappingLobbyDataChangesAreSerializedAndFinalStateWins()
+    {
+        var session = new OfflineSession { Connected = true };
+        var log = new ListLog();
+        var sends = new List<(ELobbyType Type, Dictionary<string, string> Data)>();
+        var firstGate = new TaskCompletionSource<EResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondGate = new TaskCompletionSource<EResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var gates = new Queue<TaskCompletionSource<EResult>>([firstGate, secondGate]);
+        int inFlight = 0;
+        int maxInFlight = 0;
+
+        var service = new SteamKitLobbyService(
+            session,
+            Game,
+            log.Log,
+            dataSendDelayMs: 0,
+            sendLobbyData: async (_, type, _, data) =>
+            {
+                int now = Interlocked.Increment(ref inFlight);
+                maxInFlight = Math.Max(maxInFlight, now);
+                TaskCompletionSource<EResult> gate;
+                lock (sends)
+                {
+                    sends.Add((type, data));
+                    gate = gates.Dequeue();
+                }
+                try
+                {
+                    return await gate.Task;
+                }
+                finally
+                {
+                    Interlocked.Decrement(ref inFlight);
+                }
+            });
+
+        service.TrackOwned(Lobby, ELobbyType.Public, 4);
+        service.SetData(Lobby, "k", "v1");
+        await WaitUntil(() => { lock (sends) { return sends.Count == 1; } });
+
+        // Queue several updates while the first RPC is still in flight.
+        service.SetData(Lobby, "k", "v2");
+        service.SetType(Lobby, ELobbyType.FriendsOnly);
+        service.SetData(Lobby, "k", "v3");
+        await Task.Delay(30);
+
+        // No overlapping RPC starts until the first finishes.
+        lock (sends)
+        {
+            Assert.Single(sends);
+        }
+        Assert.Equal(1, maxInFlight);
+
+        firstGate.SetResult(EResult.OK);
+        await WaitUntil(() => { lock (sends) { return sends.Count == 2; } });
+
+        secondGate.SetResult(EResult.OK);
+        await Task.Delay(30);
+
+        lock (sends)
+        {
+            Assert.Equal(2, sends.Count);
+            Assert.Equal(ELobbyType.Public, sends[0].Type);
+            Assert.Equal("v1", sends[0].Data["k"]);
+            Assert.Equal(ELobbyType.FriendsOnly, sends[1].Type);
+            Assert.Equal("v3", sends[1].Data["k"]);
+        }
+        Assert.Equal(1, maxInFlight);
+    }
+
+    [Fact]
+    public async Task LeavingLobbyStopsQueuedDataSend()
+    {
+        var session = new OfflineSession { Connected = true };
+        var log = new ListLog();
+        var firstGate = new TaskCompletionSource<EResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        int sendCount = 0;
+
+        var service = new SteamKitLobbyService(
+            session,
+            Game,
+            log.Log,
+            dataSendDelayMs: 0,
+            sendLobbyData: async (_, _, _, _) =>
+            {
+                Interlocked.Increment(ref sendCount);
+                return await firstGate.Task;
+            });
+
+        service.TrackOwned(Lobby, ELobbyType.Public, 4);
+        service.SetData(Lobby, "k", "v1");
+        await WaitUntil(() => Volatile.Read(ref sendCount) == 1);
+
+        service.SetData(Lobby, "k", "v2");
+        service.Leave(Lobby);
+        firstGate.SetResult(EResult.OK);
+
+        await Task.Delay(40);
+        Assert.Equal(1, Volatile.Read(ref sendCount));
+    }
+
+    [Fact]
+    public async Task CancelledAnswerLeavesOnlyWhenConnectedAndCatchesLeaveErrors()
+    {
+        var session = new OfflineSession { Connected = false };
+        var log = new ListLog();
+        var left = new List<ulong>();
+        bool throwOnLeave = false;
+
+        var service = new SteamKitLobbyService(
+            session,
+            Game,
+            log.Log,
+            leaveLobby: lobby =>
+            {
+                if (throwOnLeave)
+                {
+                    throw new InvalidOperationException("leave failed");
+                }
+                lock (left)
+                {
+                    left.Add(lobby);
+                }
+            });
+
+        // Disconnected when answer arrives: must not call LeaveLobby.
+        var disconnectedAnswer = new TaskCompletionSource<ulong>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using (var cts = new CancellationTokenSource())
+        {
+            Task<ulong> wait = service.AnswerAsync(disconnectedAnswer.Task, id => id, cts.Token);
+            cts.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => wait);
+        }
+        disconnectedAnswer.SetResult(Lobby);
+        await Task.Delay(30);
+        lock (left)
+        {
+            Assert.Empty(left);
+        }
+
+        // Connected when answer arrives: leaves the lobby.
+        session.Connected = true;
+        var connectedAnswer = new TaskCompletionSource<ulong>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using (var cts = new CancellationTokenSource())
+        {
+            Task<ulong> wait = service.AnswerAsync(connectedAnswer.Task, id => id, cts.Token);
+            cts.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => wait);
+        }
+        connectedAnswer.SetResult(Lobby);
+        await WaitUntil(() => { lock (left) { return left.Count == 1; } });
+        Assert.Equal(Lobby, left[0]);
+
+        // Leave throws: caught and logged instead of escaping on the thread pool.
+        throwOnLeave = true;
+        var throwingAnswer = new TaskCompletionSource<ulong>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using (var cts = new CancellationTokenSource())
+        {
+            Task<ulong> wait = service.AnswerAsync(throwingAnswer.Task, id => id, cts.Token);
+            cts.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => wait);
+        }
+        throwingAnswer.SetResult(Lobby);
+        await WaitUntil(() => log.Warnings.Count == 1);
+        Assert.Contains("leave failed", log.Warnings[0]);
+    }
+
+    [Fact]
+    public async Task CancelledAnswerObservesFaultedTaskException()
+    {
+        var session = new OfflineSession { Connected = true };
+        var log = new ListLog();
+        int leaveCalls = 0;
+        var service = new SteamKitLobbyService(session, Game, log.Log, leaveLobby: _ => Interlocked.Increment(ref leaveCalls));
+
+        string sentinel = $"fault-{Guid.NewGuid():N}";
+        bool sawUnobserved = false;
+        EventHandler<UnobservedTaskExceptionEventArgs> handler = (_, e) =>
+        {
+            if (e.Exception.ToString().Contains(sentinel, StringComparison.Ordinal))
+            {
+                sawUnobserved = true;
+                e.SetObserved();
+            }
+        };
+        TaskScheduler.UnobservedTaskException += handler;
+        try
+        {
+            async Task TriggerFaultAsync()
+            {
+                var answer = new TaskCompletionSource<ulong>(TaskCreationOptions.RunContinuationsAsynchronously);
+                using var cts = new CancellationTokenSource();
+                Task<ulong> wait = service.AnswerAsync(answer.Task, id => id, cts.Token);
+                cts.Cancel();
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => wait);
+                answer.SetException(new InvalidOperationException(sentinel));
+            }
+
+            await TriggerFaultAsync();
+            await Task.Delay(50);
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+        }
+        finally
+        {
+            TaskScheduler.UnobservedTaskException -= handler;
+        }
+
+        Assert.False(sawUnobserved);
+        Assert.Equal(0, Volatile.Read(ref leaveCalls));
+        Assert.Empty(log.Warnings);
+    }
+
     private static IPacketMsg Packet<T>(EMsg type, ClientMsgProtobuf<T> message)
         where T : ProtoBuf.IExtensible, new() => new PacketClientMsgProtobuf(type, message.Serialize());
 
@@ -178,10 +393,11 @@ public class LobbyTests
     private sealed class OfflineSession : ISteamSession
     {
         public int Connects;
+        public bool Connected;
 
         public SteamClient Client { get; } = new();
 
-        public bool IsConnected => false;
+        public bool IsConnected => Connected;
 
         public void Connect()
         {

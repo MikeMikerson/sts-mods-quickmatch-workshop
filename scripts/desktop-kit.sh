@@ -1,10 +1,24 @@
 #!/usr/bin/env bash
-# Usage: scripts/desktop-kit.sh <commit>
-# STS2_STABLE_DATA and STS2_BETA_DATA can override the game data paths.
+# Usage: STS2_STABLE_DATA=/path/to/stable/data scripts/desktop-kit.sh <commit>
+# STS2_STABLE_DATA names the stable game's data folder; STS2_BETA_DATA can override the beta's.
 set -euo pipefail
 commit=${1:?usage: scripts/desktop-kit.sh <commit>}
+: "${STS2_STABLE_DATA:?set STS2_STABLE_DATA to the data folder of the stable game}"
+if [[ ! -d "$STS2_STABLE_DATA" ]]; then
+  echo "STS2_STABLE_DATA folder not found: $STS2_STABLE_DATA" >&2
+  exit 1
+fi
+STS2_STABLE_DATA="$(cd "$STS2_STABLE_DATA" && pwd)"
+export STS2_STABLE_DATA
+if [[ -n "${STS2_BETA_DATA:-}" ]]; then
+  if [[ ! -d "$STS2_BETA_DATA" ]]; then
+    echo "STS2_BETA_DATA folder not found: $STS2_BETA_DATA" >&2
+    exit 1
+  fi
+  STS2_BETA_DATA="$(cd "$STS2_BETA_DATA" && pwd)"
+  export STS2_BETA_DATA
+fi
 root="$(cd "$(dirname "$0")/.." && pwd)"
-export STS2_STABLE_DATA="${STS2_STABLE_DATA:-$root/.work/depots/linux-public/data_sts2_linuxbsd_x86_64}"
 work="$root/.work/kit-build"
 mkdir -p "$work"
 config="$root/.work/QuickMatch.cfg"

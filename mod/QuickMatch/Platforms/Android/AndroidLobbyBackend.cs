@@ -12,13 +12,16 @@ namespace QuickMatch.Platforms.Android;
 /// QuickMatch's lobby interface in the Android launcher, answered over SteamKit2 because the launcher
 /// has no Steamworks (its libsteam_api is a stub). The lobbies, their data and their chat are the same
 /// ones desktop players reach through Steamworks and iPhone players through the iPhone port, so all of
-/// them match each other. Mirrors the iPhone port's PhoneLobbyBackend. The SteamKit2 side lives in
+/// them match each other. Mirrors the iPhone port's IPhoneLobbyBackend. The SteamKit2 side lives in
 /// the embedded QuickMatch.SteamKit assembly (see <see cref="AndroidPlatform"/>); this class only
 /// holds it and passes .NET values, so it loads on desktop too, where it is never used.
 /// </summary>
 internal sealed class AndroidLobbyBackend : ILobbyBackend
 {
-    /// <summary>The launcher allows 15 s per connection attempt.</summary>
+    /// <summary>
+    /// Cancels only a sign-in that has not started by then: the launcher's connect call takes no token and ends each
+    /// attempt itself after 15 s.
+    /// </summary>
     private static readonly TimeSpan SignInTimeout = TimeSpan.FromSeconds(30);
 
     /// <summary>A failed sign-in is tried again when QuickMatch next asks, but not more often than this.</summary>

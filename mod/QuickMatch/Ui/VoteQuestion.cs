@@ -37,12 +37,15 @@ internal sealed class VoteQuestion
         _cancelled = cancelled;
         string name = BlockPlayers.NameOf(player);
         bool inRun = BlockPlayers.InRunWith(player);
-        _window = new GameWindow(tree, NodeName, Loc.With(inRun ? "QUICKMATCH.VOTE.ask_run" : "QUICKMATCH.VOTE.ask", "player", name), null, 960, Cancel);
+        string title = inRun ? "QUICKMATCH.VOTE.ask_run" : "QUICKMATCH.VOTE.ask";
         string hint = inRun ? "QUICKMATCH.VOTE.hint_run" : "QUICKMATCH.VOTE.hint";
         if (BlockPlayers.AsksAboutHost(player))
         {
-            hint = RunRecord.Current?.HasGuests == true ? "QUICKMATCH.VOTE.hint_guest_run_host" : "QUICKMATCH.VOTE.hint_run_host";
+            bool endsRun = RunRecord.Current?.HasGuests == true;
+            title = endsRun ? "QUICKMATCH.VOTE.ask_guest_run_host" : title;
+            hint = endsRun ? "QUICKMATCH.VOTE.hint_guest_run_host" : "QUICKMATCH.VOTE.hint_run_host";
         }
+        _window = new GameWindow(tree, NodeName, Loc.With(title, "player", name), null, 960, Cancel);
         _window.AddBody(Loc.With(hint, "player", name));
         Button? safe = null;
         foreach (VoteAnswer answer in LookLayout.VoteAnswers())

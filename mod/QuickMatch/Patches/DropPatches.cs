@@ -108,11 +108,11 @@ public static class DropPatches
     [HarmonyPatch(typeof(HookPlayerChoiceContext), nameof(HookPlayerChoiceContext.SignalPlayerChoiceEnded))]
     public static class HookChoiceEnded
     {
-        public static void Prefix(GenericHookGameAction? ____gameAction)
+        public static void Prefix(HookPlayerChoiceContext __instance)
         {
-            if (____gameAction != null && StandIn.TakeResume(____gameAction.OwnerId))
+            if (__instance.GameAction is { } action && StandIn.TakeResume(action.OwnerId))
             {
-                RunManager.Instance.ActionQueueSynchronizer.RequestResumeActionAfterPlayerChoice(____gameAction);
+                RunManager.Instance.ActionQueueSynchronizer.RequestResumeActionAfterPlayerChoice(action);
             }
         }
     }
@@ -169,9 +169,11 @@ public static class DropPatches
     {
         public static void Postfix(PlatingPower __instance)
         {
-            if (Regroup.UsesQuickMatchRecovery && __instance.Owner.Side == CombatSide.Enemy && __instance.Owner.CombatState is { } combat)
+            if (Regroup.UsesQuickMatchRecovery
+                && __instance?.Owner is { Side: CombatSide.Enemy, CombatState: { } combat }
+                && __instance.DynamicVars.TryGetValue("Decrement", out var decrement))
             {
-                __instance.DynamicVars["Decrement"].BaseValue = combat.Players.Count;
+                decrement.BaseValue = combat.Players.Count;
             }
         }
     }

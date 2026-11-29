@@ -26,7 +26,7 @@ public static class Loader
         string? build = BuildChoice.For(new Version(game.Major, game.Minor), Directory.GetFiles(folder, BuildChoice.Prefix + "*.dll"));
         if (build == null)
         {
-            Log.Error($"[QuickMatch] QuickMatch is off: it has no build for game version {game}");
+            Log.Error($"[QuickMatch] QuickMatch is off: it has no build for game version {game}; update the game, or Quick Match if the game is up to date");
             return;
         }
         Log.Info($"[QuickMatch] loading {Path.GetFileName(build)} for game version {game}");

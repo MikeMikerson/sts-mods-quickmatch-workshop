@@ -52,7 +52,7 @@ public sealed class JoinLeaveRecord
     public void Load(IEnumerable<SeenPlayer> players)
     {
         _players.Clear();
-        foreach (SeenPlayer player in players.Where(p => p.Id != 0))
+        foreach (SeenPlayer player in players.Where(p => p != null && p.Id != 0))
         {
             player.ShortStays ??= new();
             _players[player.Id] = player;

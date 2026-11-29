@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.IO;
 using MegaCrit.Sts2.Core.Logging;
 using MegaCrit.Sts2.Core.Multiplayer.Serialization;
 using MegaCrit.Sts2.Core.Multiplayer.Transport;
@@ -53,6 +54,8 @@ public struct QuickMatchRejoinHeldMessage : INetMessage, IPacketSerializable
 // them at the room's start.
 public struct QuickMatchRejoinInfoMessage : INetMessage, IPacketSerializable
 {
+    public const int MaxPlayers = 16;
+
     public List<ulong> connected;
 
     public List<bool> modded;
@@ -100,6 +103,10 @@ public struct QuickMatchRejoinInfoMessage : INetMessage, IPacketSerializable
     public void Deserialize(PacketReader reader)
     {
         int count = reader.ReadInt();
+        if (count < 0 || count > MaxPlayers)
+        {
+            throw new InvalidDataException($"Invalid connected player count: {count}");
+        }
         connected = new List<ulong>(count);
         modded = new List<bool>(count);
         for (int i = 0; i < count; i++)
@@ -108,6 +115,10 @@ public struct QuickMatchRejoinInfoMessage : INetMessage, IPacketSerializable
             modded.Add(reader.ReadBool());
         }
         int absent = reader.ReadInt();
+        if (absent < 0 || absent > MaxPlayers)
+        {
+            throw new InvalidDataException($"Invalid fight-absent player count: {absent}");
+        }
         fightAbsent = new List<ulong>(absent);
         for (int i = 0; i < absent; i++)
         {

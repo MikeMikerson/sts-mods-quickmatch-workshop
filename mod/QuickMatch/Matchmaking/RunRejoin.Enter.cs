@@ -87,7 +87,15 @@ internal static partial class RunRejoin
         {
             pump.Stop();
             MainFile.Logger.Error($"could not rejoin the run under way: {e}");
-            lobby?.CleanUp(disconnectSession: true, NetError.InternalError);
+            if (lobby != null)
+            {
+                lobby.CleanUp(disconnectSession: true, NetError.InternalError);
+            }
+            else
+            {
+                net.SetBufferMessages(false);
+                net.Disconnect(NetError.InternalError);
+            }
             await NGame.Instance!.ReturnToMainMenuWithInternalError(e);
             return;
         }
