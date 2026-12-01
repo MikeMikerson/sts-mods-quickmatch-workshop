@@ -20,8 +20,18 @@
   </PropertyGroup>
 
   <ItemGroup Condition="'$(QuickMatchPlatform)' != 'iPhone'">
-    <ProjectReference Include="../QuickMatch.SteamKit/QuickMatch.SteamKit.csproj" Private="false" />
     <Compile Remove="Platforms/IPhone/**/*.cs" />
+  </ItemGroup>
+
+  <!-- Only the Android build carries the launcher's Steam sign-in code; desktop builds have none of it. -->
+  <ItemGroup Condition="'$(QuickMatchPlatform)' != 'Android'">
+    <Compile Remove="Platforms/Android/**/*.cs" />
+  </ItemGroup>
+  <PropertyGroup Condition="'$(QuickMatchPlatform)' == 'Android'">
+    <DefineConstants>$(DefineConstants);ANDROID</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(QuickMatchPlatform)' == 'Android'">
+    <ProjectReference Include="../QuickMatch.SteamKit/QuickMatch.SteamKit.csproj" Private="false" />
   </ItemGroup>
 
   <PropertyGroup Condition="'$(QuickMatchPlatform)' == 'iPhone'">
@@ -30,7 +40,7 @@
   </PropertyGroup>
   <ItemGroup Condition="'$(QuickMatchPlatform)' == 'iPhone'">
     <Reference Include="STS2Mobile.ModApi" HintPath="$(ModApiPath)" Private="false" />
-    <Compile Remove="Platforms/Android/**/*.cs;Platforms/Desktop/**/*.cs;Platforms/Relay/**/*.cs" />
+    <Compile Remove="Platforms/Desktop/**/*.cs;Platforms/Relay/**/*.cs" />
     <Compile Remove="Patches/GamePatches.cs;Patches/LinkJoinPatches.cs;Lobby/SteamworksLobbyBackend.cs" />
     <Compile Remove="Transport/MixedHost.cs;Transport/MixedRoutes.cs;Voice/SteamVoiceDevice.cs;Voice/SteamVoiceDecoder.cs" />
   </ItemGroup>
@@ -39,7 +49,7 @@
     <Error Condition="!Exists('$(ModApiPath)')" Text="Set ModApiPath to the launcher's net9.0 STS2Mobile.ModApi.dll." />
   </Target>
 
-  <Target Name="EmbedSteamKit" AfterTargets="ResolveAssemblyReferences" Condition="'$(QuickMatchPlatform)' != 'iPhone'">
+  <Target Name="EmbedSteamKit" AfterTargets="ResolveAssemblyReferences" Condition="'$(QuickMatchPlatform)' == 'Android'">
     <ItemGroup>
       <_SteamKitBuilt Include="@(ReferencePath)" Condition=" '%(Filename)' == 'QuickMatch.SteamKit' " />
       <EmbeddedResource Include="@(_SteamKitBuilt)" LogicalName="QuickMatch.SteamKit.dll" WithCulture="false" Type="Non-Resx" />

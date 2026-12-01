@@ -35,7 +35,7 @@ Start the game with Steam running and allow mods when prompted.
 
 ## Compatibility
 
-- Everyone needs the same game version and gameplay mods. Players using Quick Match need version 0.32.0.
+- Everyone needs the same game version and gameplay mods. Players using Quick Match need version 0.32.1.
   Friends using the base game can join a desktop host by Steam invite or link.
 - Supports stable v0.111.1 and the v0.114 beta. On an older beta, Quick Match stays off until you update the
   game. Blitz and Dread need the beta.
@@ -51,25 +51,46 @@ Start the game with Steam running and allow mods when prompted.
   behavior for the rest of that run. To get back together, the original host reopens the multiplayer save
   and shares a fresh invite.
 
-## Connections and privacy
+## What Quick Match uses
 
-When everyone is on Windows or macOS, the game uses Steam for co-op and voice. In cross-platform matches where
-players can't all use that connection, Quick Match uses a relay to reduce the delay between playing a card and
-seeing it resolve, and to carry voice chat for players who chose it. If the relay is unavailable, gameplay falls
-back to Steam lobby chat, while cross-platform and phone voice requires the relay.
+Quick Match uses Steam, your microphone when you choose voice, a few files on your device and, in some cross-platform
+matches, a relay. It sends no analytics or telemetry and downloads nothing.
 
-Quick Match encrypts game messages and voice before sending them. The relay sees each player's IP address and
-Steam ID, along with message sizes and timing. It can't read your moves or hear your conversation. The relay
-runs on Cloudflare. It never records voice or saves game messages, and it keeps no log of IP addresses or
-Steam IDs and no history of who played together. To limit spam, the relay hashes each IPv4 address or IPv6 /64 prefix with
-unsalted SHA-256 and keeps the first eight bytes of the hash in memory for up to an hour. An IPv4 address
-can still be recovered by trying all possible addresses.
+- **Steam** finds and joins lobbies. A Quick Match lobby lists what searches match on: the game version, a fingerprint
+  of gameplay mods, the mode, party size, Ascension, voice choice, player count and timing. A lobby that reopens a run
+  also lists a key for that run and the Steam IDs of its host and guests, so they can find it again. When everyone is
+  on Windows or macOS, play and voice go over Steam's own connections, which Steam encrypts.
+- **Your microphone** is used only in a match where you chose voice chat, and only while your mic is on. It starts
+  muted.
+- **Files on your device**: files named `quickmatch_*` in the game's mod profile folder hold your Match Options, voice
+  volumes and mutes, block list, recent players, players who recently left a lobby early, and the run you are in, so it
+  can be rejoined or reopened. They are never uploaded.
+- **Messages from other players** are checked before use. Over the relay, Quick Match encrypts and authenticates
+  game messages and voice (AES-GCM) and drops any that fail the check. Malformed or oversized messages are dropped,
+  and a host drops game messages a player sends in another player's name.
+- **The Steam overlay**, or your browser when the overlay is off, opens only when you press a player's Steam profile
+  button in Recent Players. **Copy Invite Link** puts the lobby's Steam link on your clipboard, and the block list's
+  **Paste** reads a Steam ID from it.
+
+### The relay
+
+In cross-platform matches where players can't all use Steam's connections, Quick Match uses a relay to reduce the
+delay between playing a card and seeing it resolve, and to carry voice chat for players who chose it. If the relay is
+unavailable, gameplay falls back to Steam lobby chat, while cross-platform and phone voice requires the relay.
+
+The relay sees each player's IP address and Steam ID, along with message sizes and timing. It can't read your moves
+or hear your conversation. The relay runs on Cloudflare. It never records voice or saves game messages, and it keeps
+no log of IP addresses or Steam IDs and no history of who played together. To limit spam, the relay hashes each IPv4
+address or IPv6 /64 prefix with unsalted SHA-256 and uses the first eight bytes as an address tag. It keeps the tag
+while the connection is open, and for up to an hour after the address was last seen to count connection attempts and
+messages per address. Expired counts are cleared when the relay next handles traffic. An IPv4 address can still be
+recovered by trying all possible addresses.
 
 ## Reporting a problem
 
 Post in the Workshop page's Discussions, or open an issue at
-https://github.com/MikeMikerson/sts-mods-quickmatch-workshop/issues. Say what you did and what happened, and paste
-the lines starting with `[QuickMatch]` from the game's log:
+https://github.com/MikeMikerson/sts-mods-quickmatch-workshop/issues. Say what you did and what happened. Include the
+relevant `[QuickMatch]` lines from the game's log after redacting Steam IDs and player names.
 
 - macOS: `~/Library/Application Support/SlayTheSpire2/logs/godot.log`
 - Windows: `%appdata%\SlayTheSpire2\logs\godot.log`
@@ -82,7 +103,7 @@ console (`steam://open/console`) downloads them with `download_depot 2868840 286
 
 ```sh
 export STS2_STABLE_DATA="/path/to/stable/data_sts2_linuxbsd_x86_64"
-mod/build.sh                               # builds mod/out/QuickMatch
+mod/build.sh                               # builds mod/out/QuickMatch, and mod/out/android/QuickMatch for Android
 mod/QuickMatch/install.sh                  # builds and copies it into the game's mods folder (macOS)
 cd mod/QuickMatch.Tests && dotnet test     # the tests, against the installed game
 ```
@@ -90,6 +111,10 @@ cd mod/QuickMatch.Tests && dotnet test     # the tests, against the installed ga
 `mod/QuickMatch/Directory.Build.props` holds the macOS Steam paths. On Windows, set `Sts2DataPath` to
 `<install>\data_sts2_windows_x86_64`. If the installed game is on the stable branch, also set `STS2_BETA_DATA`
 to a copy of the beta's data folder.
+
+Run `scripts/desktop-kit.sh <commit>` to package desktop and Android builds under `mod/out/desktop-kit/`.
+Run `python3 scripts/iphone-package.py <path-to-STS2Mobile.ModApi.dll>` for an iPhone ZIP under `mod/out/iphone-package/`.
+Both scripts include a root-level `QuickMatch.cfg` if present. Set `QUICKMATCH_CONFIG` to use a different file.
 
 ## License
 

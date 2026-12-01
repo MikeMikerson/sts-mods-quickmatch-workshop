@@ -17,20 +17,22 @@ public class LoadAnywhereTests
 
     public static string LoaderDll => Built("LoaderDll");
 
-    private static string Built(string key)
+    public static string Built(string key)
     {
         string dll = Metadata(key);
         Assert.True(File.Exists(dll), $"build it first: {dll}");
         return dll;
     }
 
-    [Fact]
-    public void EveryTypeLoadsWithTheGamesAssemblies()
+    [Theory]
+    [InlineData("QuickMatchDll")]
+    [InlineData("QuickMatchAndroidDll")]
+    public void EveryTypeLoadsWithTheGamesAssemblies(string dll)
     {
         var context = new GameContext(Metadata("Sts2DataPath"));
         try
         {
-            Type[] types = GetTypes(context.LoadFromAssemblyPath(ModDll));
+            Type[] types = GetTypes(context.LoadFromAssemblyPath(Built(dll)));
             Assert.Contains(types, t => t.FullName == "QuickMatch.MainFile");
             Assert.Contains(types, t => t.FullName == "QuickMatch.Platforms.Desktop.SteamVoiceRoom");
             Assert.Contains(GetTypes(context.LoadFromAssemblyPath(LoaderDll)), t => t.FullName == "QuickMatchLoader.Loader");

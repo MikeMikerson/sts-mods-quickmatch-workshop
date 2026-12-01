@@ -12,7 +12,7 @@ internal static class LobbyKeys
     // Moved for every release that a host of the previous one would turn away. A host admits only its own release
     // (LinkPolicy.Admit), so today that is every release, and players of different releases never find each other's
     // lobbies.
-    public const string ProtoValue = "26";
+    public const string ProtoValue = "27";
 
     // "2" to "4", or SizeAny.
     public const string Size = "qm_size";
@@ -56,7 +56,7 @@ internal static class LobbyKeys
     // list these lobbies.
     public const string ResumeProto = "qm_rproto";
     // Moved with ProtoValue: a resume lobby's host admits only its own release too.
-    public const string ResumeProtoValue = "25";
+    public const string ResumeProtoValue = "26";
 
     // Seed and players of the saved run; only players of that run search for it.
     public const string ResumeKey = "qm_resume";

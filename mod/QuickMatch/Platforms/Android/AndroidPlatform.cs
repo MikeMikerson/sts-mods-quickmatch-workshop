@@ -14,7 +14,7 @@ namespace QuickMatch.Platforms.Android;
 /// libsteam_api is a stub). Gives QuickMatch a lobby backend on the launcher's own SteamKit2 and its
 /// saved Steam sign-in, and patches the Steam identity of quick-match runs.
 ///
-/// The SteamKit2 code is an embedded assembly so these types can load on desktop. <see cref="Install"/>
+/// The SteamKit2 code is an embedded assembly so this build also loads on a desktop, which has no SteamKit2. <see cref="Install"/>
 /// loads it before any method that names its types is compiled, so each step is its own method.
 /// </summary>
 internal static class AndroidPlatform

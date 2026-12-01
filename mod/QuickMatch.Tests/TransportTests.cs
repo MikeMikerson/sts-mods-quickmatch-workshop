@@ -10,10 +10,10 @@ public class TransportTests
     // Players meet only when their game version and both lobby protocol numbers match. A release that can play with
     // these releases keeps the numbers and joins the list; one that cannot moves them (LobbyKeys) and starts a new list.
     private const string Game = "0.111.1";
-    private const string Proto = "26";
-    private const string ResumeProto = "25";
+    private const string Proto = "27";
+    private const string ResumeProto = "26";
     private const ushort ChatProtocol = 20;
-    private static readonly string[] ReleasesThatPlayTogether = ["v0.32.0"];
+    private static readonly string[] ReleasesThatPlayTogether = ["v0.32.1"];
 
     [Fact]
     public void TheManifestsReleaseCarriesTheProtocolNumbersOfThoseItPlaysWith()

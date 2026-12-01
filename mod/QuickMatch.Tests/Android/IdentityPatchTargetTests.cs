@@ -4,7 +4,7 @@ using Xunit;
 namespace QuickMatch.Tests.Android;
 
 /// <summary>
-/// Every [AndroidPatch(typeof(T), "Method")] in the built mod (the Android launcher's identity patches,
+/// Every [AndroidPatch(typeof(T), "Method")] in the Android build (the Android launcher's identity patches,
 /// applied by hand there) must name exactly one method declared on T in the game version under test.
 /// Uses MetadataLoadContext, so nothing is executed.
 /// </summary>
@@ -17,9 +17,9 @@ public class IdentityPatchTargetTests
     public void AllPatchTargetsResolveInInstalledGame()
     {
         string dataPath = Metadata("Sts2DataPath");
-        string modDll = Metadata("QuickMatchDll");
+        string modDll = Metadata("QuickMatchAndroidDll");
         Assert.True(File.Exists(Path.Combine(dataPath, "sts2.dll")), $"game not found at {dataPath}");
-        Assert.True(File.Exists(modDll), $"build the mod first: {modDll}");
+        Assert.True(File.Exists(modDll), $"build the mod first (mod/build.sh): {modDll}");
 
         // The mod's other references (QuickMatch.SteamKit, SteamKit2) are not needed to read its attributes.
         var paths = Directory.GetFiles(dataPath, "*.dll").Append(modDll);

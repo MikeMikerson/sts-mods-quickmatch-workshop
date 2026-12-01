@@ -16,6 +16,7 @@
     <Sts2DataPath Condition=" '$(Sts2DataPath)' == '' ">$(Sts2AppPath)/Contents/Resources/data_sts2_macos_arm64</Sts2DataPath>
     <!-- The mod's Release builds, made first (mod/build.sh). -->
     <QuickMatchDll>$(MSBuildProjectDirectory)/../QuickMatch/bin/$(GameVersion)/Release/net9.0/QuickMatch-$(GameVersion).dll</QuickMatchDll>
+    <QuickMatchAndroidDll>$(MSBuildProjectDirectory)/../QuickMatch/bin/Android/$(GameVersion)/Release/net9.0/QuickMatch-$(GameVersion).dll</QuickMatchAndroidDll>
     <LoaderDll>$(MSBuildProjectDirectory)/../QuickMatchLoader/bin/Release/net9.0/QuickMatch.dll</LoaderDll>
   </PropertyGroup>
 
@@ -74,6 +75,10 @@
     <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
       <_Parameter1>QuickMatchDll</_Parameter1>
       <_Parameter2>$(QuickMatchDll)</_Parameter2>
+    </AssemblyAttribute>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>QuickMatchAndroidDll</_Parameter1>
+      <_Parameter2>$(QuickMatchAndroidDll)</_Parameter2>
     </AssemblyAttribute>
     <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
       <_Parameter1>LoaderDll</_Parameter1>

@@ -5,7 +5,9 @@ using System.Reflection;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Runs;
 using QuickMatch.Matchmaking;
+#if ANDROID
 using QuickMatch.Platforms.Android;
+#endif
 using QuickMatch.Platforms.Desktop;
 using QuickMatch.Platforms.Relay;
 
@@ -28,7 +30,11 @@ internal static class GamePatches
     // False when the mod is off.
     public static bool Apply()
     {
+#if ANDROID
         bool android = AndroidPlatform.InLauncher();
+#else
+        bool android = false;
+#endif
         ILookup<GameFeature, Type> classes = AccessTools.GetTypesFromAssembly(Assembly.GetExecutingAssembly())
             .Where(type => type.IsDefined(typeof(HarmonyPatch), false))
             .ToLookup(FeatureOf);
@@ -60,10 +66,12 @@ internal static class GamePatches
         }
         if (outcome.ModOn)
         {
+#if ANDROID
             if (android)
             {
                 AndroidPlatform.Install();
             }
+#endif
             RelaySetup.Install();
         }
         return outcome.ModOn;

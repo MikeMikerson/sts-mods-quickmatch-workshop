@@ -36,7 +36,11 @@ def main():
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
     mod = root / "mod/QuickMatch"
-    work = root / ".work"
+    config_path = os.environ.get("QUICKMATCH_CONFIG")
+    config = Path(config_path).resolve() if config_path else root / "QuickMatch.cfg"
+    if config_path and not config.is_file():
+        parser.error(f"QUICKMATCH_CONFIG file not found: {config}")
+    out = root / "mod/out/iphone-package"
     command = ["dotnet", "build", "-c", "Release", "-p:QuickMatchPlatform=iPhone",
                f"-p:ModApiPath={args.mod_api.resolve()}"]
     if beta_data := os.environ.get("STS2_BETA_DATA"):
@@ -46,8 +50,8 @@ def main():
     manifest = json.loads((mod / "QuickMatch.json").read_text())
     manifest["min_game_version"] = "0.114.0"
     version = manifest["version"].removeprefix("v")
-    package = work / f"QuickMatch-{version}-iPhone.zip"
-    work.mkdir(exist_ok=True)
+    package = out / f"QuickMatch-{version}-iPhone.zip"
+    out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as staging:
         archive = Path(staging) / package.name
         with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as output:
@@ -55,9 +59,12 @@ def main():
             output.writestr("QuickMatch.json", json.dumps(manifest, indent=2) + "\n")
             output.write(root / "LICENSE", "LICENSE.txt")
             output.write(mod / "ThirdParty/Concentus/LICENSE", "LICENSE-Concentus.txt")
-            if (work / "QuickMatch.cfg").is_file():
-                output.write(work / "QuickMatch.cfg", "QuickMatch.cfg")
+            if config.is_file():
+                output.write(config, "QuickMatch.cfg")
         move_archive(archive, package)
+    for old_package in out.glob("QuickMatch-*-iPhone.zip"):
+        if old_package != package and old_package.is_file():
+            old_package.unlink()
     print(package)
 
 

@@ -12,12 +12,13 @@ public class GameReferenceTests
     [Theory]
     [InlineData("LoaderDll")]
     [InlineData("QuickMatchDll")]
+    [InlineData("QuickMatchAndroidDll")]
     public void EveryGameReferenceResolvesInTheGameUnderTest(string dll)
     {
         string dataPath = typeof(GameReferenceTests).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().Single(a => a.Key == "Sts2DataPath").Value!;
         var resolver = new DefaultAssemblyResolver();
         resolver.AddSearchDirectory(dataPath);
-        string path = dll == "LoaderDll" ? LoadAnywhereTests.LoaderDll : LoadAnywhereTests.ModDll;
+        string path = LoadAnywhereTests.Built(dll);
         using AssemblyDefinition assembly = AssemblyDefinition.ReadAssembly(path, new ReaderParameters { AssemblyResolver = resolver });
 
         var problems = new SortedSet<string>();

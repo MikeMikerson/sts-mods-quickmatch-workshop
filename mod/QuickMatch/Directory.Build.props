@@ -15,6 +15,8 @@
     <BaseIntermediateOutputPath>obj/$(GameVersion)/</BaseIntermediateOutputPath>
     <BaseOutputPath Condition="'$(QuickMatchPlatform)' == 'iPhone'">bin/iPhone/</BaseOutputPath>
     <BaseIntermediateOutputPath Condition="'$(QuickMatchPlatform)' == 'iPhone'">obj/iPhone/</BaseIntermediateOutputPath>
+    <BaseOutputPath Condition="'$(QuickMatchPlatform)' == 'Android'">bin/Android/$(GameVersion)/</BaseOutputPath>
+    <BaseIntermediateOutputPath Condition="'$(QuickMatchPlatform)' == 'Android'">obj/Android/$(GameVersion)/</BaseIntermediateOutputPath>
   </PropertyGroup>
   <PropertyGroup>
     <Sts2AppPath Condition=" '$(Sts2AppPath)' == '' ">$(HOME)/Library/Application Support/Steam/steamapps/common/Slay the Spire 2/SlayTheSpire2.app</Sts2AppPath>
